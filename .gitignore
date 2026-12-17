@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.cache/
+.env*
+!.env.example
+.data/
+*.log
+.DS_Store
+target/
+.omega/
