@@ -8,3 +8,9 @@ dist/
 .DS_Store
 target/
 .omega/
+# Private by default, including staging files, transcripts and all legacy runs.
+/runs/*
+!/runs/public/
+/runs/public/*
+!/runs/public/[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].json
+/runs/public/*/

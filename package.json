@@ -4,6 +4,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "demo:omega-tirion": "node scripts/omega-tirion/demo.ts",
+    "demo:recovery": "node scripts/omega-tirion/recovery.ts",
+    "runs:list": "node scripts/omega-tirion/cli.ts list",
+    "runs:inspect": "node scripts/omega-tirion/cli.ts inspect",
+    "runs:resume": "node scripts/omega-tirion/demo.ts resume",
+    "runs:export": "node scripts/omega-tirion/cli.ts export",
     "build": "tsc --noEmit && vite build",
     "test": "node --test tests/*.test.ts",
     "check": "npm test && npm run build",

@@ -1,6 +1,68 @@
 # NightFix · NightCoders
 
-Local environment for the WeMakeDevs Night Shift project. No agents are running.
+Local environment for the WeMakeDevs Night Shift project. Agents run only on demand.
+
+## Phase 1: Omega supervises Tirion
+
+Use Node 25.5.0 (`.nvmrc`), `npm ci`, and a signed-in Tirion CLI. Tested with Omega SDK/Core 1.5.0 and Tirion 0.5.0.983+a793bae22837. The worker uses `~/.local/bin/tirion` if present, otherwise `tirion` on PATH. It needs access to its normal runtime storage and model provider from a temporary workspace. A sign-in scoped only to the NightFix checkout may not apply there. Do not copy tokens into the demo.
+
+```sh
+npm run demo:omega-tirion -- --probe-only  # optional: one live challenge, no fixture
+npm run demo:omega-tirion                 # includes its own challenge, test and fix
+npm run check                             # offline verifier tests, typecheck and build
+```
+
+The first two commands use real model requests and can consume existing provider quota. They do not use an Omega model key. A nonzero exit means the requested run failed; inspect its last event before retrying.
+
+### What constitutes a pass
+
+- `scripts/omega-tirion/demo.ts` starts an SDK `defineHarness` agent process. Following [Omega Cookbook Recipe 52](https://docs.futureagi.com/docs/omega/cookbook/52-supervise-cli-subagents/), `worker.ts` uses Core's `SubagentSupervisor` and `CommandSubagentRunner` for a real CLI rather than a stand-in. Tasks go over stdin to `tirion --prompt -`. The lead controls ordering, cancellation and verification; Tirion supplies the model and edits.
+- A no-tools challenge requires a completed structured result with model activity and an exact random reply. Only then does `workflow.ts` seed a temporary `days.ts` with an inclusive-range bug inside the Omega workspace. A test-only Tirion session must leave the original unchanged. Node must report exactly one failed assertion (expected 1, actual 0). A second editing session can change only the implementation. The byte-identical test must then pass, along with three independent range checks. The harness removes the workspace at teardown.
+- Worker calls use explicit arguments, ephemeral sessions, workspace access, fail-on-ask and no subagents. Only file read/edit tools are offered for editing. The local Omega sandbox limits the environment, working directory, output and time; it is not an OS isolation boundary. Tirion has 60 seconds for the probe and 150 per edit, with 10 seconds of additional supervisor headroom. Only a classified connection loss (exit 75) with unchanged files permits one retry per call. Authentication failures stop the run.
+- `fixture.ts` deliberately accepts only a small arithmetic function and a single constrained test. It rejects extra files, links and unexpected code before running or exporting changes. Node runs with read access to the fixture, no shell interpolation, a 10-second timeout and bounded output. This verifier is not intended for arbitrary repositories.
+
+### Local evidence and observed results
+
+The original Phase 1 runs contain private `state.json`, `events.jsonl` and, for the completed demo, `test.diff` and `fix.diff`. They predate native checkpoints and persistent fixtures: they can be listed and inspected locally but are never migrated, resumed or exported. New executions use the Phase 2 format below.
+
+Live demo `fce3a1b9-1609-43d0-9182-5e92eaea859b` passed on 2026-12-17 at 18:16:48 UTC in 24.857 s, with 24 events and zero retries. Tirion wrote `assert.equal(inclusiveDays(3, 3), 1)` and changed `end - start` to `end - start + 1`. Node returned 1 before the fix and 0 after. The test SHA-256 matched across both runs. `npm run check` passed all five tests, TypeScript and Vite. An earlier probe was blocked by the parent sandbox's runtime write restrictions; a separately approved invocation succeeded. No dashboard, merge step or SonarQube gate is part of this demo.
+
+## Phase 2: durable execution and pull-the-plug drill
+
+Use the Phase 1 prerequisites above, a persistent local filesystem and a POSIX host with `SIGKILL`. Run from the repository root. Only the live commands use Tirion. No command starts an overnight shift or publishes to GitHub.
+
+| Command | Purpose |
+| --- | --- |
+| `npm run demo:omega-tirion` | Start a fresh six-stage run with a new UUID. |
+| `npm run demo:omega-tirion -- --probe-only` | Test real model connectivity without editing a fixture. |
+| `npm run runs:list` | List private local runs, including Phase 1. `running` means no terminal record, not necessarily a live process. |
+| `npm run runs:inspect -- <UUID>` | Print a validated summary without dumping private checkpoints. |
+| `npm run runs:resume -- <UUID>` | Continue an interrupted Phase 2 run in a new process. Supply the original NightFix UUID, not an Omega attempt ID. |
+| `npm run runs:export -- <UUID>` | Explicitly write the selected terminal Phase 2 summary to `runs/public/<UUID>.json`. |
+| `npm run demo:recovery` | Start a new live run, kill only the dedicated child after red, restart and check the proof. |
+| `npm run check` | Run offline tests, type checking and the production build. |
+
+Replace `<UUID>` with the printed ID, without angle brackets. A fresh checkout has no private checkpoints: a published summary is evidence, not a runnable backup.
+
+### How recovery works
+
+1. `demo.ts` opens a private SDK harness under `runs/<UUID>/omega/`. Its default root lock excludes concurrent writers and can reclaim a dead local owner. Never force takeover or remove a live lock. Each invocation starts a new lead agent; the logical run ID stays stable.
+2. Following [Omega Recipe 39](https://docs.futureagi.com/docs/omega/cookbook/39-crash-safe-workflow/), `runner.ts` uses Core 1.5.0 `defineWorkflow`, `toolStep` and `AgentWorkflowRunner`. Each stage is a separate sequential step: **connectivity → fixture → generate-test → red → fix → green**. The runner awaits `onCheckpoint` with `durability: 'sync'` before advancing. Its input and final nodes are bookkeeping, not extra coding tasks.
+3. The versioned `state.json` holds the last safe native checkpoint (including graph fingerprint and next nodes), NightFix UUID, Omega attempt ID, completed/pending stages, results, counters, UTC times and ordered events. A SHA-256 checksum covers the serialized state excluding the checksum itself. Writes flush a new file, rename it atomically and sync the directory. `events.jsonl` is a derived view; if interrupted between writes, the state is authoritative. Total duration is wall time including downtime. `gapMs` measures time since the observed kill or last saved event, not model latency. A resume is not a worker retry.
+4. The authoritative fixture lives outside disposable worker directories. Only validated versions (`original.ts`, `days.test.ts`, `fixed.ts`) and corresponding diffs are saved as stages succeed. Each operation restores its inputs to a fresh isolated workspace. Recovery checks stage order, native outputs, journal identity, file hashes and diff contents. Omega rejects graph changes. `runner.resume()` continues from the original checkpoint, recording a new Omega workflow ID. No completed worker is dispatched again.
+5. `FileOmegaDurableTaskJournalStore` records tool claims and results in `tools.jsonl`. A verified receipt saved before the next checkpoint can supply the result without executing the worker again. An unverified claim or unresolved external dispatch blocks recovery: it is unsafe to assume a model request or edit never happened. This is not a general exactly-once guarantee for third-party services.
+
+### Drill and recorded proof
+
+`recovery.ts` forks a dedicated child. It waits on IPC until the red assertion is verified, the checkpoint is durable and the next node is `fix`. No worker is active at the barrier. The parent validates the saved state, sends **SIGKILL to that child handle only**, checks the actual exit signal, saves `before.json` and `interruption.json`, and forks a new process with the same UUID. It checks the original event prefix, unchanged receipts, distinct Omega attempts, six stage starts in order and the identical test hash before declaring success. There is no catchable shutdown hook in the killed child.
+
+[Recorded public proof](runs/public/8ee65954-a44a-4817-9605-960d7e922c1a.json) — 2026-12-18 UTC, Node 25.5.0. Started 13:08:50.530, killed 13:09:04.748 after four completed stages, resumed 13:09:06.162 at `fix`, finished 13:09:16.753. One recovery, 1,414 ms observed gap, zero worker retries, 26,223 ms total. Three Tirion dispatches: challenge, test, fix. The unchanged same-day test failed with expected 1 / actual 0 (exit 1), then passed (exit 0), as did three independent checks. `npm run check` passed 13 tests, TypeScript and Vite. This short drill is separate from the [six-hour requirement](https://www.wemakedevs.org/hackathons/nightshift/rules).
+
+### Evidence boundary and limitations
+
+Keep the whole private run directory on the same trusted host. `runs/` is denied by the Vite development file server. Git ignores private state, fixture versions, journals, traces and temporary files. Only UUID-shaped JSON filenames directly under `runs/public/` are eligible for tracking. Review each export before sharing; the filename rule alone cannot validate manually added contents. The exporter constructs a new allowlisted object of validated IDs, timestamps, counters, test outcomes, hashes and selected events. Event sequence numbers retain their private positions and may have gaps. No private checkpoint, path, free-form error, prompt, transcript, credential or environment value is copied.
+
+Inspect on failure. If a writer is still active, wait for it. For a broken checksum, incompatible graph, changed file or uncertain side effect, keep the original evidence and investigate rather than deleting records or retrying blindly. A failed or passed run is terminal. An abrupt kill can leave disposable workspaces or staging files behind; recovery never trusts them. Checksums detect accidental corruption, not malicious rewriting by someone with access to all local files. This design targets a small, single-host demo, not distributed failover or a sandbox for arbitrary code.
 
 ## On this Mac
 
