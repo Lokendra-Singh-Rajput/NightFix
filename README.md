@@ -84,6 +84,14 @@ Scout needs no token, sign-in, model, service or `.env` setup. A real Omega SDK 
 
 **Tool attribution:** Tirion is the primary coding tool for Phase 3A. ChatGPT/Codex assisted with planning, initial setup, checks and Git operations. Omega runs the Scout process; Octokit reads GitHub. Neither Tirion nor ChatGPT/Codex is invoked by Scout.
 
+## Phase 3B: read-only Detective (local demo only)
+
+Run `npm run detective -- --local-demo` from the checkout. The only input is the owner's existing, ignored `.data/detective/issue.json`: one regular UTF-8 JSON file up to 16 KiB (no symlinks or hard links), with a positive issue number, state, title (at most 160 code points) and Scout-compatible labels. No input is bundled. Missing or invalid input exits nonzero; the command never falls back to a live scan.
+
+An in-memory Omega SDK agent runs Scout's filtering and ranking with a local response instead of network access. Only an open, non-PR bug is eligible. The body is ignored. The title is data for exact, case-sensitive identifier matching, not instructions. There are no model, CLI worker or GitHub requests. `local:demo` identifies the single local slot, not a GitHub issue. The JSON report and its check counts are **local demo results only**, not GitHub evidence. Only the run and local IDs, mode, status/reason and counts go to a private `.data/detective/<UUID>.json`. No Scout summary or recovery run is created.
+
+Detective inspects the trusted `days.ts` fixture in memory using the TypeScript AST. It supports one exported two-number function returning simple integer addition/subtraction. It compares static arithmetic with independent enumeration of equal, adjacent and wider inclusive ranges. Source locations and observed values are separate from the likely cause and proposed regression case. Detective reports no diagnosis if the match is missing or ambiguous, the syntax is unsupported, the checks pass or the failure pattern differs. These probes are not a general proof or runtime reproduction. Detective does not execute the source, generate tests or fixes, or modify the fixture. `npm run check` uses synthetic inputs only.
+
 ## On this Mac
 
 Run `npm run setup` from this directory in a network-enabled terminal. This starts Docker Desktop, installs the locked dependencies, adds the Omega CLI and libraries, Fastify, Drizzle and Octokit on first setup, then checks the build. It installs missing GitHub CLI via Homebrew and Tirion via the official installer. Review scripts/setup.sh before running if you have existing custom installations.
