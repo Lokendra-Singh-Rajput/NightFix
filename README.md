@@ -64,6 +64,26 @@ Keep the whole private run directory on the same trusted host. `runs/` is denied
 
 Inspect on failure. If a writer is still active, wait for it. For a broken checksum, incompatible graph, changed file or uncertain side effect, keep the original evidence and investigate rather than deleting records or retrying blindly. A failed or passed run is terminal. An abrupt kill can leave disposable workspaces or staging files behind; recovery never trusts them. Checksums detect accidental corruption, not malicious rewriting by someone with access to all local files. This design targets a small, single-host demo, not distributed failover or a sandbox for arbitrary code.
 
+## Phase 3A: local, read-only GitHub Scout
+
+From the checkout with Node 25.5.0 and the locked dependencies installed:
+
+```sh
+npm run scout                     # open items only
+npm run scout -- --include-closed # validate filtering against all states
+npm run check                     # offline fixtures, TypeScript and Vite; no live Scout
+```
+
+Scout needs no token, sign-in, model, service or `.env` setup. A real Omega SDK 1.5.0 `defineHarness` starts one `defineAgentProcess`. Inside its `main`, anonymous Octokit makes only `GET /repos/Lokendra-Singh-Rajput/NightFix/issues` on `api.github.com`. No repository override, redirects, retries, writes, comments or issue creation. This is a single scan, not a scheduler, six-hour run or fix attempt. It never runs fetched code or sends issue text to a shell, model or coding worker. The API bundles bodies with the list; Scout ignores them and makes no detail requests.
+
+- Requests use `state=open` or, for validation only, `state=all`, oldest creation first, explicit pages 1–5, 100 items per page and a 10-second timeout per request. A full page or a `rel="next"` hint advances the **page number**, never a supplied URL. `partial: true` means the cap was reached with possible additional results (even an exactly full last page). There is no snapshot guarantee if GitHub changes during pagination.
+- `fetched` counts rows, `duplicates` counts repeated repository/number pairs. The other item counts are unique. A `pull_request` marker always excludes the item, even if closed; `closedIssues` counts non-PR closed issues. For conflicting duplicates, PR wins over closed, closed over open; otherwise keep the first observation. Closed items are never candidates in either mode.
+- The JSON result lists open issues by numeric priority, then ascending issue number. Exact label names are trimmed and case-insensitive: **1** `bug`, **2** `enhancement`, **3** neither. First matching rule wins. Reasons are fixed text, URLs are built from the fixed repository and number. Titles are untrusted display data, not instructions: terminal escapes, controls and line breaks are stripped or replaced, whitespace collapsed and length limited to 160 Unicode code points.
+- An empty list is success. Access, rate-limit, timeout, network and malformed-response failures exit nonzero with a safe diagnostic and no candidate list. Counts on failure cover only validated pages. Anonymous GitHub limits apply; a capped validation scan may not reach every open issue.
+- Each completed scan writes a private `.data/scout/<UUID>.json` summary (run ID, UTC times, repository, scope, bounds, counts, status and partial flag or safe failure message). No titles, issue bodies, raw responses, credentials or candidate lists are saved. `.data/` is Git-ignored and denied by Vite. The harness is in memory, separate from `runs/` and the recovery proof.
+
+**Tool attribution:** Tirion is the primary coding tool for Phase 3A. ChatGPT/Codex assisted with planning, initial setup, checks and Git operations. Omega runs the Scout process; Octokit reads GitHub. Neither Tirion nor ChatGPT/Codex is invoked by Scout.
+
 ## On this Mac
 
 Run `npm run setup` from this directory in a network-enabled terminal. This starts Docker Desktop, installs the locked dependencies, adds the Omega CLI and libraries, Fastify, Drizzle and Octokit on first setup, then checks the build. It installs missing GitHub CLI via Homebrew and Tirion via the official installer. Review scripts/setup.sh before running if you have existing custom installations.

@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "scout": "node scripts/scout/index.ts",
     "demo:omega-tirion": "node scripts/omega-tirion/demo.ts",
     "demo:recovery": "node scripts/omega-tirion/recovery.ts",
     "runs:list": "node scripts/omega-tirion/cli.ts list",
