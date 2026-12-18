@@ -80,9 +80,12 @@ export function validateFix(text: string) {
 // One whole-file hunk per tiny file. Paths are constants, never host paths.
 export function patch(name: string, before: string, after: string) {
   function lines(text: string, prefix: string) {
-    const rows = text.match(/[^\n]*\n|[^\n]+$/g) ?? []
-    const body = rows.map(row => prefix + row).join('')
-    return { count: rows.length, body: body && !body.endsWith('\n') ? body + '\n\\ No newline at end of file\n' : body }
+    if (!text) return { count: 0, body: '' }
+    const rows = text.split('\n')
+    const terminated = text.endsWith('\n')
+    if (terminated) rows.pop() // Only the final separator produces a non-line.
+    const body = rows.map(row => prefix + row + '\n').join('')
+    return { count: rows.length, body: terminated ? body : body + '\\ No newline at end of file\n' }
   }
   const a = lines(before, '-')
   const b = lines(after, '+')

@@ -46,6 +46,25 @@ test('untrusted code and free text are rejected before execution or diff export'
   assert.match(patch(source, 'a\n', 'b\n'), /@@ -1,1 \+1,1 @@\n-a\n\+b\n$/)
 })
 
+test('patch counts empty files as zero lines without a newline marker', () => {
+  assert.equal(patch(source, '', ''), '--- /dev/null\n+++ b/days.ts\n@@ -0,0 +1,0 @@\n')
+  assert.equal(patch(source, '', 'a\n'), '--- /dev/null\n+++ b/days.ts\n@@ -0,0 +1,1 @@\n+a\n')
+  assert.equal(patch(source, 'a\n', ''), '--- a/days.ts\n+++ b/days.ts\n@@ -1,1 +1,0 @@\n-a\n')
+})
+
+test('patch preserves consecutive blank lines without adding a phantom final line', () => {
+  assert.equal(patch(source, 'a\n\n\nb\n', '\n\n'),
+    '--- a/days.ts\n+++ b/days.ts\n@@ -1,4 +1,2 @@\n-a\n-\n-\n-b\n+\n+\n')
+})
+
+test('patch marks missing trailing newlines independently on either side', () => {
+  const header = '--- a/days.ts\n+++ b/days.ts\n@@ -1,1 +1,1 @@\n'
+  const marker = '\\ No newline at end of file\n'
+  assert.equal(patch(source, 'a', 'b\n'), `${header}-a\n${marker}+b\n`)
+  assert.equal(patch(source, 'a\n', 'b'), `${header}-a\n+b\n${marker}`)
+  assert.equal(patch(source, 'a', 'b'), `${header}-a\n${marker}+b\n${marker}`)
+})
+
 test('diagnostics classify failures without forwarding raw CLI text', () => {
   assert.equal(diagnose('401 unauthorized: sensitive detail'), 'Tirion provider rejected authentication')
   assert.equal(diagnose('connection_lost'), 'Tirion lost provider connection')
