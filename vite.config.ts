@@ -3,7 +3,7 @@ import tailwindcss from '@tailwindcss/vite'
 import { health } from './server/health.ts'
 
 export default defineConfig({
-  server: { host: '127.0.0.1', strictPort: true, fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.data/**', '**/.cache/**'] } },
+  server: { host: '127.0.0.1', strictPort: true, fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.data/**', '**/.cache/**', '**/runs/**'] } },
   plugins: [tailwindcss(), {
     name: 'nightfix-local-health',
     configureServer(server) {
