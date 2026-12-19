@@ -1,10 +1,9 @@
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { investigate } from '../detective/investigate.ts'
 import { hash, original, regression, validateTest } from '../omega-tirion/fixture.ts'
 import { directory, ensure, read, runPath, uuid } from '../omega-tirion/storage.ts'
-import { proposedCase } from '../reproducer/index.ts'
+import { fixtureCase, sourceHash } from '../reproducer/index.ts'
 
 export function omegaId(value: unknown, prefix: 'agent_process_' | 'subagent_session_') {
   return typeof value === 'string' && value.startsWith(prefix) && uuid.test(value.slice(prefix.length))
@@ -29,8 +28,9 @@ export function loadHandoff(dataDir: string, runId: string) {
     Number.isSafeInteger(modelSteps) && modelSteps > 0 && timestamp(startedAt) && timestamp(finishedAt) &&
     startedAt <= finishedAt, 'Invalid Reproducer metadata')
 
-  // Re-derive the proposal from trusted code, not the issue or the claimed numbers.
-  const proposal = proposedCase(investigate('inclusiveDays', original))
+  // Pin both fixture and case independently of the claim, without another investigation.
+  ensure(hash(original) === sourceHash, 'Unsupported fixture')
+  const proposal = fixtureCase
   const test = read(join(dir, regression), 2048)
   validateTest(test, proposal)
   const testHash = hash(test)

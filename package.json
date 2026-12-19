@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "nightfix": "node scripts/orchestration/index.ts",
     "scout": "node scripts/scout/index.ts",
     "detective": "node scripts/detective/index.ts",
     "reproduce": "node scripts/reproducer/index.ts",

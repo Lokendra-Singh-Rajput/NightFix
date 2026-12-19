@@ -5,12 +5,12 @@ import { isDeepStrictEqual } from 'node:util'
 import { defineHarness } from '@future-agi/omega-sdk'
 import { runDetective } from '../detective/index.ts'
 import { hash, original, regression, runRegression, snapshot, source, validateTest } from '../omega-tirion/fixture.ts'
-import { allocate, atomic, DemoFailure, directory, ensure } from '../omega-tirion/storage.ts'
+import { allocate, atomic, DemoFailure, directory, ensure, uuid } from '../omega-tirion/storage.ts'
 import { TirionWorker } from '../omega-tirion/worker.ts'
 
 type Investigation = Awaited<ReturnType<typeof runDetective>>['investigation']
 // Pin the known buggy fixture independently of the report and future edits to the sample.
-const sourceHash = 'cb5c8170fe17cd36bfe0944abdae6e194ee98679f8a735f8feed70e27d5f33a5'
+export const sourceHash = 'cb5c8170fe17cd36bfe0944abdae6e194ee98679f8a735f8feed70e27d5f33a5'
 
 export function proposedCase(investigation: Investigation) {
   if (investigation.status === 'not-diagnosed') {
@@ -57,7 +57,11 @@ export function workspace(parent: string, files: Record<string, string>) {
   return root
 }
 
-async function reproduce(runId: string, proposal: ReturnType<typeof proposedCase>, signal: AbortSignal) {
+export type Diagnosis = { runId: string, proposal: ReturnType<typeof proposedCase> }
+export type DispatchIntent = (runId: string) => void
+export const fixtureCase = Object.freeze({ start: 4, end: 4, expected: 1, actual: 0 })
+
+async function reproduce(runId: string, proposal: Diagnosis['proposal'], signal: AbortSignal, intent?: DispatchIntent) {
   const harness = await defineHarness({ name: 'nightfix-reproducer', sandbox: 'local' }).start()
   try {
     let dispatched = false
@@ -67,7 +71,9 @@ async function reproduce(runId: string, proposal: ReturnType<typeof proposedCase
         const abort = AbortSignal.any([ctx.signal, signal])
         const root = workspace(ctx.workspace.rootDir, { [source]: original })
         ensure(!dispatched, 'Refusing repeat dispatch')
+        abort.throwIfAborted()
         dispatched = true
+        intent?.(runId)
         const worker = new TirionWorker(runId, abort)
         let receipt
         try {
@@ -93,14 +99,26 @@ async function reproduce(runId: string, proposal: ReturnType<typeof proposedCase
 }
 
 export async function runReproducer(dataDir: string, signal = new AbortController().signal) {
+  const detective = await runDetective(dataDir)
+  return reproduceCase(dataDir, detective.runId, () => proposedCase(detective.investigation), signal)
+}
+
+// The workflow already ran Detective. Do not reselect the private input or start another investigation.
+export function reproduceDiagnosis(dataDir: string, diagnosis: Diagnosis, signal: AbortSignal, intent: DispatchIntent) {
+  ensure(typeof diagnosis.runId === 'string' && uuid.test(diagnosis.runId) && hash(original) === sourceHash &&
+    isDeepStrictEqual(diagnosis.proposal, fixtureCase), 'Invalid local diagnosis')
+  return reproduceCase(dataDir, diagnosis.runId, () => fixtureCase, signal, intent)
+}
+
+async function reproduceCase(dataDir: string, detectiveRunId: string, getCase: () => Diagnosis['proposal'],
+  signal: AbortSignal, intent?: DispatchIntent) {
   const dir = allocate(join(directory(dataDir, true), 'reproducer'))
   const run = { mode: 'local-demo', runId: basename(dir), startedAt: new Date().toISOString() }
-  const detective = await runDetective(dataDir)
-  const metadata = { ...run, detectiveRunId: detective.runId, sourceHash }
+  const metadata = { ...run, detectiveRunId, sourceHash }
   let result
   try {
-    const proposal = proposedCase(detective.investigation)
-    const { test, verdict, processId, sessionId, modelSteps } = await reproduce(run.runId, proposal, signal)
+    const proposal = getCase()
+    const { test, verdict, processId, sessionId, modelSteps } = await reproduce(run.runId, proposal, signal, intent)
     signal.throwIfAborted()
     if (verdict.status === 'reproduced') atomic(join(dir, regression), test)
     result = { ...verdict, proposal, processId, sessionId, modelSteps, testHash: hash(test) }
