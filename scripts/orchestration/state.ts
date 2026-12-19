@@ -23,12 +23,14 @@ const versions = { schema: 1, node: process.version, core: version('@future-agi/
 type Status = 'running' | 'local_verified' | 'not-diagnosed' | 'failed' | 'review' | 'cancelled'
 type Event = { at: string, type: 'started' | 'resumed' | 'dispatch' | 'verified' | 'completed' | 'finished',
   stage?: Stage, childId?: string }
-export interface State {
+export type Links = Partial<Record<Stage, { runId: string, receiptHash: string }>>
+export type State = WorkflowState<Evidence>
+export interface WorkflowState<E extends Links = Links> {
   versions: typeof versions
   runId: string
   status: Status
   timeline: Event[]
-  evidence: Evidence
+  evidence: E
   completed: Stage[]
   checkpoint?: AgentWorkflowCheckpoint
   workflowRunId?: string
@@ -45,7 +47,7 @@ function toolsText(dir: string) {
   return lstatSync(path, { throwIfNoEntry: false }) ? read(path) : ''
 }
 
-export function save(dir: string, s: State, event?: Omit<Event, 'at'>) {
+export function save(dir: string, s: WorkflowState, event?: Omit<Event, 'at'>) {
   if (event) s.timeline.push({ at: new Date().toISOString(), ...event })
   s.journalHash = hash(toolsText(dir))
   const checksum = hash(JSON.stringify(s))
@@ -57,11 +59,11 @@ function omega(value: unknown, prefix: string) {
 }
 
 // Only a contiguous prefix of this exact, linear workflow can be resumed.
-export function validateCheckpoint(s: State) {
+export function validateCheckpoint(s: WorkflowState, workflow = graph) {
   const cp = s.checkpoint
   ensure(cp && omega(cp.id, 'workflow_checkpoint_') && timestamp(cp.createdAt) &&
     omega(s.workflowRunId, 'workflow_run_') && omega(cp.state.toolJournalRunId, 'workflow_lineage_') &&
-    cp.graphFingerprint === workflowGraphFingerprint(graph) && cp.state.input === s.runId)
+    cp.graphFingerprint === workflowGraphFingerprint(workflow) && cp.state.input === s.runId)
   const final = cp.completedNodeIds.includes('final')
   const order = ['input', ...stages, 'final']
   const completed = ['input', ...s.completed, ...(final ? ['final'] : [])]
@@ -84,7 +86,7 @@ export function validateCheckpoint(s: State) {
   }
 }
 
-function validateTimeline(s: State) {
+function validateTimeline(s: WorkflowState) {
   const expected: Omit<Event, 'at'>[] = [{ type: 'started' }]
   const count = Object.keys(s.evidence).length
   ensure(count === s.completed.length || count === s.completed.length + 1)
@@ -93,6 +95,10 @@ function validateTimeline(s: State) {
     if (stage === 'reproducer' || stage === 'surgeon') expected.push({ type: 'dispatch', stage, childId })
     expected.push({ type: 'verified', stage, childId })
     if (s.completed.includes(stage)) expected.push({ type: 'completed', stage, childId })
+  }
+  if (s.status === 'local_verified' || s.status === 'review') {
+    ensure(s.timeline.at(-1)?.type === 'finished')
+    expected.push({ type: 'finished' })
   }
   for (const { at, ...event } of s.timeline) {
     ensure(timestamp(at))
@@ -103,22 +109,35 @@ function validateTimeline(s: State) {
 }
 
 export async function reconcile(data: string, dir: string, s: State, store: FileOmegaDurableTaskJournalStore) {
-  validateCheckpoint(s)
+  await checkJournal(dir, s, store, graph)
+  return restore(data, dir, s.evidence)
+}
+
+export async function checkJournal(dir: string, s: WorkflowState, store: FileOmegaDurableTaskJournalStore, workflow: typeof graph) {
+  validateCheckpoint(s, workflow)
   validateTimeline(s)
-  const verified = restore(data, dir, s.evidence)
   const raw = toolsText(dir)
   const records = await store.list()
-  ensure(records.length === Object.keys(s.evidence).length, 'Unverified native claim')
+  const review = s.status === 'review'
+  if (review) {
+    ensure(same(s.completed, stages.slice(0, 4)) && same(Object.keys(s.evidence), s.completed) &&
+      s.checkpoint?.phase === 'after_superstep' && hash(raw) === s.journalHash)
+  }
+  ensure(records.length === Object.keys(s.evidence).length + Number(review), 'Unverified native claim')
   for (const stage of stages.slice(0, records.length)) {
     const matches = records.filter(r => r.metadata?.workflowNodeId === stage)
     ensure(matches.length === 1)
     const [record] = matches
     const input = record.input
     ensure(record.taskId === s.runId && input && typeof input === 'object' && !Array.isArray(input) &&
-      input.workflowId === graph.id && input.lineage === s.checkpoint!.state.toolJournalRunId &&
+      input.workflowId === workflow.id && input.lineage === s.checkpoint!.state.toolJournalRunId &&
       input.nodeId === stage && input.name === stage && input.superstep === stages.indexOf(stage) + 1 && input.attempt === 1)
     // Omega runs the receipt-only (readOnly) handler without appending a second outcome.
     // A completed checkpoint may therefore still have a started claim, but only across a resume.
+    if (review && stage === 'guardian') {
+      ensure(record.status === 'failed' && record.result === undefined)
+      continue
+    }
     const verifiedAt = s.timeline.findIndex(e => e.stage === stage && e.type === 'verified')
     const completedAt = s.timeline.findIndex(e => e.stage === stage && e.type === 'completed')
     const replay = completedAt < 0 || s.timeline.slice(verifiedAt + 1, completedAt).some(e => e.type === 'resumed')
@@ -133,7 +152,6 @@ export async function reconcile(data: string, dir: string, s: State, store: File
     ensure(next && s.evidence[next] && hash(raw.slice(0, end)) === s.journalHash && tail.status === 'succeeded' &&
       same(tail, records.find(r => r.metadata?.workflowNodeId === next)) && raw.slice(end) === JSON.stringify(tail) + '\n')
   }
-  return verified
 }
 
 export function reopen(dir: string): State {

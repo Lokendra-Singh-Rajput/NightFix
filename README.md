@@ -179,6 +179,59 @@ The first command prints the workflow ID on stderr and a final JSON report on st
 - Non-diagnosis, failed verification, cancellation and review are nonzero outcomes. A hard interruption may leave only the last durable state, without a final report. Keep all `.data/` private; this workflow never writes `runs/public/` or modifies Phase 2 proof.
 - `node --test tests/orchestration.test.ts` uses temporary synthetic inputs, real Omega and Node, and intercepted Tirion commands. The recovery drill stops **only its dedicated test child** after checking the durable reproduced checkpoint and zero active workers. It resumes the same UUID with the issue removed and verifies no repeated stage or dispatch. It also exercises both receipt/checkpoint gaps, contention, tampering, uncertain dispatch and rejection. These checks do not prove live authentication or remote quality status.
 
+## Phase 4B: GitHub repair
+
+Only `Lokendra-Singh-Rajput/NightFix`, public `main`, Node 25.5.0. No background loop. Start with **read-only validation** (no model calls, GitHub login or GitHub writes):
+
+```sh
+export PATH="/opt/homebrew/bin:$PATH"
+node -v
+npm run repair
+npm run repair -- scan --issue 15    # substitute a positive decimal issue number
+```
+
+Without a number Scout ranks the open queue (up to five pages of 100; duplicates and partial scans block). An empty or ineligible selection returns `idle`. Service or source failures are not empty queues. No automatic fetch: the current public main tree must already exist in the local Git object store. Use a trusted checkout with matching installed dependencies. A disposable Git repository uses those objects as read-only alternates and links installed `node_modules`; it never stages developer files. Trust main, project tests/build, dependencies, tools and the local host. This is not OS isolation for hostile repositories.
+
+### Supported contract and opt-in
+
+Require an open, owner-authored issue (`author_association: OWNER`, not a PR) with both exact labels `bug` and `nightfix:repair`. The whole body must be canonical JSON like this (256 UTF-8 bytes maximum, surrounding whitespace allowed, no fence, extra keys or prose):
+
+```json
+{"function":"diagnose","input":"build 1401","expected":"Tirion did not return a successful model result"}
+```
+
+The tracked pure classifier `diagnose` in `scripts/omega-tirion/worker.ts` can mistake longer decimal numbers for provider errors. Only `build 1401`, `build 4010`, `build 1403`, `build 4030`, `build 1429`, or `build 4290` with the exact fallback above are supported. One regex alternative may gain digit boundaries. The module and `tests/omega-tirion.test.ts` are fingerprinted; previously approved boundary edits for other codes can coexist. A changed anchor, existing regression path, satisfied contract or different observed result cannot be certified. Other targets need a reviewed oracle, edit grammar and tests. No commands or links from issues are used. No fallback to `days.ts`.
+
+### Local preview and recovery
+
+```sh
+npm run repair -- preview --issue 15  # omit --issue 15 for Scout selection
+npm run repair -- resume --run-id <UUID>
+```
+
+These commands **can spend provider quota**, but never write to GitHub. Omega runs Scout → Detective → Reproducer → Surgeon → Guardian with synchronous checkpoints, an exclusive lock and hash-linked receipts in `.data/github-repair/<UUID>/`. Resume only an interrupted run, not a terminal `review`. Each editing stage records intent before one restricted Tirion call. Workers see a disposable classifier excerpt, trusted task and (for Surgeon) the exact regression, not credentials, checkout or raw issue. Uncertain dispatch blocks replay. Checksums detect inconsistency, not malicious rewriting by a host owner.
+
+Inspect `report.json`, child receipts, `regression.test.ts`, `diagnose.ts` and `repair.diff` privately. Only `local_verified` yields an approvable SHA-256 `patchHash`. Only the single source edit and one new `tests/diagnose-<code>.test.ts` are admitted. Guardian independently repeats the exact one-assertion failure and green on the same test, checks other boundaries and classifications, runs the project's complete Node test glob with TAP accounting (no skips, todos or cancellations) and `npm run build`, then checks the isolated index and tree. This is not remote verification.
+
+### Recheck after a Guardian failure
+
+If the journal records four completed stages and a failed Guardian attempt, fix the verification environment and run `npm run repair -- recheck --run-id <UUID>`. This validates the original journal, receipts, live issue and base commit before running Guardian again on the saved test and repair. It makes no model calls. The original review report stays intact. A successful `recheck.json` binds the new Guardian receipt to the patch hash for publication. Earlier failures and uncertain worker outcomes remain blocked.
+
+### Explicit publication and remaining live acceptance
+
+Only `publish` enables GitHub writes. After human review and authorization for the **exact** repair, not the orchestration PR:
+
+```sh
+npm run repair -- publish --run-id <UUID> --patch-hash <64-lowercase-hex>
+npm run repair -- verify --run-id <UUID> --patch-hash <64-lowercase-hex>
+```
+
+The trusted publisher alone uses existing `gh` authentication for github.com (no refresh). It reconstructs the staged files and rechecks issue revision, labels and current main. It creates Git objects, a new `nightfix/repair-<UUID>` ref and one draft against `main`; no ref updates, force pushes, merges, closing or settings changes. Repeat the **identical** publish command after interruption: `publication.json` records intent before each POST. Reconcile via matching tree, single-parent commit, ref and all-state PR lookup. Uncertain writes without positive remote evidence stop for manual review; never delete journals or locks. Publication is not transactional with changes to main or labels.
+
+`verify` is a separate anonymous Guardian action. It rechecks approved tree and parent, issue, branch, open draft, run marker, repositories and head. It requires Sonar's exact project/PR/branch/head `OK` and nonempty successful GitHub checks/statuses. Pending, failed, stale or ambiguous evidence is non-success. `remote.json` is a point-in-time report, never a GitHub review or merge. A standalone `guardian:pr` result cannot authorize a repair.
+
+Offline tests (`node --test tests/github-repair.test.ts`, `npm run check`) use temporary Git trees, mocked transports and intercepted Tirion commands. **Live acceptance still required:** validate public selection and owner opt-in; run a quota-approved real preview; inspect the diff and hashes; obtain explicit publication authorization; exercise draft creation and reconciliation; wait for current checks and Sonar and run `verify` for that repair. Offline checks don't prove authentication, quota, permissions or remote quality.
+
 ## On this Mac
 
 Run `npm run setup` from this directory in a network-enabled terminal. This starts Docker Desktop, installs the locked dependencies, adds the Omega CLI and libraries, Fastify, Drizzle and Octokit on first setup, then checks the build. It installs missing GitHub CLI via Homebrew and Tirion via the official installer. Review scripts/setup.sh before running if you have existing custom installations.
