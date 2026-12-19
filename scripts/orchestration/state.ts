@@ -86,13 +86,13 @@ export function validateCheckpoint(s: WorkflowState, workflow = graph) {
   }
 }
 
-function validateTimeline(s: WorkflowState) {
+function validateTimeline(s: WorkflowState, feedback: boolean) {
   const expected: Omit<Event, 'at'>[] = [{ type: 'started' }]
   const count = Object.keys(s.evidence).length
   ensure(count === s.completed.length || count === s.completed.length + 1)
   for (const stage of stages.slice(0, count)) {
     const childId = s.evidence[stage]!.runId
-    if (stage === 'reproducer' || stage === 'surgeon' || (s.versions.schema === 2 && stage === 'detective')) {
+    if (stage === 'surgeon' || (!feedback && stage === 'reproducer') || (s.versions.schema === 2 && stage === 'detective')) {
       expected.push({ type: 'dispatch', stage, childId })
     }
     expected.push({ type: 'verified', stage, childId })
@@ -117,7 +117,7 @@ export async function reconcile(data: string, dir: string, s: State, store: File
 
 export async function checkJournal(dir: string, s: WorkflowState, store: FileOmegaDurableTaskJournalStore, workflow: typeof graph) {
   validateCheckpoint(s, workflow)
-  validateTimeline(s)
+  validateTimeline(s, workflow.id === 'nightfix-feedback-4d')
   const raw = toolsText(dir)
   const records = await store.list()
   const review = s.status === 'review'

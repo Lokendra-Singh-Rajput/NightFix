@@ -9,18 +9,27 @@ import { current } from './stages.ts'
 import { approved, type Approval, type Context } from './workflow.ts'
 
 // This transport exists only inside the explicit publication path. Never inject into Scout or Guardian.
-function authenticated(): typeof fetch {
+function authorized(allowed: (url: string) => boolean): typeof fetch {
   const gh = ['/opt/homebrew/bin/gh', '/usr/local/bin/gh', '/usr/bin/gh'].find(path => existsSync(path))
   ensure(gh)
   const token = execFileSync(gh, ['auth', 'token', '--hostname', 'github.com', '--no-refresh'],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10_000 }).trim()
   ensure(token && !/\s/.test(token))
   return (url, init) => {
-    ensure(typeof url === 'string' && (url.startsWith(`${api}/`) || url === 'https://api.github.com/user'))
+    ensure(typeof url === 'string' && allowed(url))
     const headers = new Headers(init?.headers)
     headers.set('authorization', `Bearer ${token}`)
     return fetch(url, { ...init, headers, redirect: 'error' })
   }
+}
+
+function authenticated() {
+  return authorized(url => url.startsWith(`${api}/`) || url === 'https://api.github.com/user')
+}
+
+export const graphql = 'https://api.github.com/graphql'
+export function followupPublisher() {
+  return authorized(url => url === graphql)
 }
 
 const phases = ['tree', 'commit', 'branch', 'draft', 'published'] as const
@@ -46,7 +55,7 @@ function load(a: Approval) {
 
 function message(a: Approval) { return `NightFix repair ${a.runId} ${a.patchHash}` }
 function body(a: Approval) { return `Regression for #${a.target.issue.number}\n\n${message(a)}` }
-function checkDraft(data: unknown, a: Approval, j: Journal) {
+export function checkDraft(data: unknown, a: Approval, j: Journal) {
   object(data)
   const { head, base, number } = data
   positive(number)
@@ -87,6 +96,14 @@ async function verifyCommit(transport: typeof fetch, a: Approval, head: string) 
   ensure(commit.sha === head && commit.tree.sha === a.tree && commit.message === message(a) &&
     Array.isArray(commit.parents) && commit.parents.length === 1 && commit.parents[0]?.sha === a.target.base)
 }
+
+export function publication(a: Approval) {
+  const j = load(a)
+  ensure(j?.phase === 'published' && j.pr && j.head, 'Missing published draft')
+  return { ...j, pr: j.pr, head: j.head }
+}
+
+export function originalMessage(a: Approval) { return message(a) }
 
 function commitData(a: Approval, j: Journal) {
   const author = { name: j.login, email: `${j.user}+${j.login}@users.noreply.github.com`, date: j.date }
@@ -177,7 +194,7 @@ export function publish(ctx: Context, id: string, digest: string, publisher = au
   })
 }
 
-async function checks(transport: typeof fetch, head: string, signal: AbortSignal) {
+export async function checks(transport: typeof fetch, head: string, signal: AbortSignal) {
   const runs = await get(`${api}/commits/${head}/check-runs?per_page=100`, transport, signal)
   const status = await get(`${api}/commits/${head}/status?per_page=100`, transport, signal)
   ensure(Array.isArray(runs.check_runs) && runs.total_count === runs.check_runs.length &&

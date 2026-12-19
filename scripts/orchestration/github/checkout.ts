@@ -135,7 +135,8 @@ export function repair(root: string, original: string, id: CaseId, test: string,
 }
 
 // Reconstruct the approved index even for publication; never publish a saved working directory.
-export function stage(repo: string, p: Pin, test: string, edit: string, verify = false) {
+export function stage(repo: string, p: Pin, test: string, edit: string, verify = false,
+  previous?: { tree: string, source: string }) {
   return checkout(repo, p, (root, original, git) => {
     const id = p.issue.caseId
     const { regression: path } = contract(id)
@@ -167,7 +168,17 @@ export function stage(repo: string, p: Pin, test: string, edit: string, verify =
     ensure(git('show', `:${source}`) === fixed && git('show', `:${path}`) === test)
     const tree = git('write-tree').trim()
     sha(tree)
-    const diff = git('diff', '--cached', '--full-index', '--no-color', '--no-ext-diff', p.tree)
+    let from = p.tree
+    if (previous) {
+      // Recreate the approved parent in this disposable object store, never the developer index.
+      writeFileSync(join(root, source), previous.source)
+      git('add', '--', source)
+      from = git('write-tree').trim()
+      ensure(from === previous.tree && git('diff', '--name-status', from, tree) === `M\t${source}\n`)
+      git('diff', '--check', from, tree)
+    }
+    const diff = previous ? git('diff', '--full-index', '--no-color', '--no-ext-diff', from, tree)
+      : git('diff', '--cached', '--full-index', '--no-color', '--no-ext-diff', p.tree)
     ensure(diff.length > 0 && diff.length < 8192)
     return { diff, tests, tree, patchHash: hash(diff), files: [{ path: source, content: fixed }, { path, content: test }] }
   })

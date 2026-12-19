@@ -53,7 +53,7 @@ async function edit(runId: string, signal: AbortSignal, original: string, id: nu
   }
 }
 
-function workerDetails(value: Awaited<ReturnType<typeof edit>>['result']) {
+export function workerDetails(value: Awaited<ReturnType<typeof edit>>['result']) {
   const { sessionId, modelSteps, attempt, status, exitCode, durationMs } = value
   ensure(omegaId(sessionId, 'subagent_session_') && Number.isSafeInteger(modelSteps) && modelSteps > 0 &&
     modelSteps <= 8 && attempt === 1 && status === 'succeeded' && exitCode === 0 && Number.isSafeInteger(durationMs) && durationMs >= 0)
@@ -109,7 +109,7 @@ function red(id: CaseId, test: string) {
   validateTest(id, test)
   return { testHash: hash(test), before: { tests: 1, failed: 1, skipped: 0, code: 'ERR_ASSERTION', actual, expected } }
 }
-function green(id: CaseId, test: string, edited: string) {
+export function green(id: CaseId, test: string, edited: string) {
   return { ...red(id, test), editHash: hash(edited), after: { tests: 1, passed: 1, skipped: 0, independent: checks(id).length } }
 }
 

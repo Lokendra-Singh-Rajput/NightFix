@@ -10,6 +10,8 @@ import { anchor, boundary, excerpt, parseContract, source } from '../scripts/orc
 import { diagnostic, fallback, reviewedBase } from '../scripts/orchestration/github/diagnostic.ts'
 import { publish, remote } from '../scripts/orchestration/github/publish.ts'
 import { api } from '../scripts/orchestration/github/scout.ts'
+import { runFeedback } from '../scripts/orchestration/github/feedback/workflow.ts'
+import { draft, guard } from './feedback-draft.ts'
 import { approved, preview, recheck } from '../scripts/orchestration/github/workflow.ts'
 
 const text = (path: string) => readFileSync(path, 'utf8')
@@ -27,7 +29,7 @@ test("diagnostic boundary", () => {
 const body = (input: string) => JSON.stringify({ version: 2, function: 'diagnose', input, expected: fallback })
 
 // No model or GitHub calls. Only the project's installed dependencies are shared.
-function fixture(t: test.TestContext, input = witness, baseSource = original) {
+function fixture(t: test.TestContext, input = witness, baseSource = original, guard = boundary('403')) {
   const root = mkdtempSync(join(tmpdir(), 'nightfix-general-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const repo = join(root, 'repo'), data = join(root, 'data')
@@ -63,23 +65,32 @@ function fixture(t: test.TestContext, input = witness, baseSource = original) {
   }
   t.mock.method(globalThis, 'fetch', async () => assert.fail('Unexpected network'))
   t.mock.method(LocalSandbox.prototype, 'run', async function (this: LocalSandbox, cmd: Parameters<LocalSandbox['run']>[0]) {
-    const role = ['detective', 'reproducer', 'surgeon'][calls.length]
+    const role = ['detective', 'reproducer', 'surgeon'][calls.length] ?? 'correction'
     calls.push(role)
     options.onCall()
     assert.match(cmd.command, /(^|\/)tirion$/)
     assert.match(cmd.args!.join(' '), /--no-subagents .*--allow-tool read_slice --allow-tool apply_patch --allow-tool write_file$/)
     assert.doesNotMatch(JSON.stringify(cmd), /private-|https:|GH_TOKEN|GITHUB_TOKEN|\.env|\(\?<!|import test from/)
-    assert.equal(await this.readFile('diagnose.ts'), excerpt(baseSource))
     const numeric = input.includes('403')
+    if (role === 'correction') {
+      const part = excerpt(baseSource).replace('/403|', `/${guard}|`)
+      assert.deepEqual(await this.listFiles('.'), ['diagnose.ts'])
+      assert.equal(await this.readFile('diagnose.ts'), part)
+      assert.match(JSON.stringify(cmd), /typescript:S6353/)
+      assert.doesNotMatch(JSON.stringify(cmd), /94031|injected|private/)
+      const fixed = part.replace(guard, boundary('403'))
+      if (options.failure !== 'unchanged') await this.writeFile('diagnose.ts', options.failure === 'broad' ? fixed + '// NOSONAR' : fixed)
+      if (options.failure === 'test') await this.writeFile('regression.test.ts', 'changed')
+    } else assert.equal(await this.readFile('diagnose.ts'), excerpt(baseSource))
     if (role === 'detective') {
       const proposal = numeric ? { rule: '403', cause: 'embedded-number' } : { rule: 'rate-limit', cause: 'embedded-phrase' }
       await this.writeFile('cause.json', JSON.stringify(options.failure === 'cause' ? { ...proposal, extra: 'private' } : proposal))
     } else if (role === 'reproducer') {
       await this.writeFile('regression.test.ts', options.failure === 'skip' ? regression(input).replace('test(', 'test.skip(') : regression(input))
-    } else {
+    } else if (role === 'surgeon') {
       assert.equal(await this.readFile('regression.test.ts'), regression(input))
       const part = excerpt(baseSource)
-      const repair = numeric ? part.replace('/403|', `/${boundary('403')}|`) : part.replace('rate.limit', phrase)
+      const repair = numeric ? part.replace('/403|', `/${guard}|`) : part.replace('rate.limit', phrase)
       await this.writeFile('diagnose.ts', options.failure === 'broad' ? repair.replace('timeout', 'time') : repair)
       if (options.failure === 'test') await this.writeFile('regression.test.ts', regression(input) + '\n')
     }
@@ -186,6 +197,7 @@ test('operator example: real Omega and Node, three intercepted roles, private ev
   }
   await assert.rejects(publish(ctx, runId, patchHash, () => assert.fail('No credentials')), /Not an approved GitHub/)
   await assert.rejects(remote(ctx, runId, patchHash), /Not an approved GitHub/)
+  await assert.rejects(runFeedback(ctx, { action: 'correct', runId, originalHash: patchHash, pr: 11 }), /Not an approved GitHub/)
   assert.deepEqual(reads, [])
 })
 
@@ -254,6 +266,166 @@ test('v2 GitHub after #10: resume verified Detective once, recheck, reconstruct 
   }
   await assert.rejects(preview(ctx, { resume: runId }))
   assert.equal(calls.length, 3)
+})
+
+async function feedbackFixture(t: test.TestContext) {
+  const f = fixture(t, 'job-94031', after401, guard)
+  const remote = await draft(f.ctx, f.request.base)
+  return { ...f, ...remote, command: { ...remote.binding, action: 'correct' as const } }
+}
+
+test('feedback: only the current, attributed opt-in draft may dispatch', async t => {
+  const { ctx, command, calls, settings, pr, findings, issue } = await feedbackFixture(t)
+  const correct = () => runFeedback(ctx, command)
+  await assert.rejects(runFeedback(ctx, { ...command, pr: 11 }))
+  await assert.rejects(runFeedback(ctx, { ...command, originalHash: '0'.repeat(64) }))
+  for (const [target, change] of [[pr, { draft: false }], [pr, { body: '' }], [pr.base, { ref: 'other' }],
+    [pr.head, { ref: 'feature/test' }], [settings, { tree: 'c'.repeat(40) }], [settings, { parent: 'd'.repeat(40) }],
+    [settings, { ref: 'e'.repeat(40) }], [issue, { updated_at: '2026-02-03T00:00:00Z' }], [issue, { labels: [] }]] as const) {
+    const saved = { ...target }
+    Object.assign(target, change)
+    await assert.rejects(correct())
+    Object.assign(target, saved)
+  }
+  for (const [change, status] of [[{ quality: 'OK' }, 'gate_ok'], [{ quality: 'PENDING' }, 'pending'],
+    [{ analysis: 'b'.repeat(40) }, 'stale'], [{ partial: true }, 'blocked']] as const) {
+    const saved = { ...settings }
+    Object.assign(settings, change)
+    assert.equal((await correct()).status, status)
+    Object.assign(settings, saved)
+  }
+  const saved = findings[0]
+  for (const change of [{ isNew: false }, { rule: 'typescript:S1234' }, { component: 'other:source' },
+    { textRange: { startLine: 1, endLine: 1, startOffset: 2, endOffset: 7 } }]) {
+    findings[0] = { ...saved, ...change }
+    assert.ok(['review', 'blocked'].includes((await correct()).status))
+  }
+  assert.equal(calls.length, 3)
+  assert.equal(settings.writes, 0)
+})
+
+test('feedback: durable correction, exact digest CAS, current checks and fresh Guardian analysis', async t => {
+  const { ctx, command, binding, calls, settings, root, dir, publisher } = await feedbackFixture(t)
+  const originals = () => ['state.json', 'report.json', 'tools.jsonl', 'regression.test.ts', 'publication.json', 'repair.diff'].map(f => text(join(root, f)))
+  const saved = originals()
+  const cancel = new AbortController()
+  let state = '', journal = ''
+  const stopped = await runFeedback(ctx, command, { signal: cancel.signal, async afterCheckpoint(stage) {
+    if (stage === 'surgeon') {
+      state = text(join(dir, 'state.json'))
+      journal = text(join(dir, 'tools.jsonl'))
+      cancel.abort()
+    }
+  } })
+  assert.equal(stopped.status, 'cancelled', JSON.stringify(stopped))
+  assert.ok(state && journal)
+  rmSync(join(dir, 'local.json'))
+  writeFileSync(join(dir, 'state.json'), state)
+  writeFileSync(join(dir, 'tools.jsonl'), journal)
+  const result = await runFeedback(ctx, { ...binding, action: 'resume' })
+  assert.ok(result.status === 'local_verified' && 'patchHash' in result && result.patchHash, JSON.stringify(result))
+  const { patchHash } = result
+  assert.equal(calls.length, 4)
+  const guardian = JSON.parse(text(join(dir, 'guardian.json')))
+  assert.equal(guardian.build, 'passed')
+  assert.equal(guardian.before.failed, 1)
+  assert.equal(guardian.after.passed, 1)
+  assert.ok(guardian.after.independent > 30)
+  assert.equal(guardian.testHash, JSON.parse(text(join(root, 'guardian.json'))).testHash)
+  assert.doesNotMatch(text(join(dir, 'correction.diff')), /tests\//)
+  const update = { ...binding, action: 'update' as const, patchHash }
+  await assert.rejects(runFeedback(ctx, { ...update, action: 'verify' }, { publisher }))
+  await assert.rejects(runFeedback(ctx, { ...update, patchHash: binding.originalHash }, { publisher }))
+  await assert.rejects(runFeedback(ctx, command))
+  const edit = join(dir, 'diagnose.ts'), previous = text(edit)
+  writeFileSync(edit, previous + ' ')
+  await assert.rejects(runFeedback(ctx, update, { publisher }))
+  writeFileSync(edit, previous)
+  settings.quality = 'OK'
+  await assert.rejects(runFeedback(ctx, update, { publisher }), /Analysis changed/)
+  settings.quality = 'ERROR'
+  assert.equal(settings.writes, 0)
+  settings.lost = true
+  assert.equal((await runFeedback(ctx, update, { publisher })).status, 'mutation_uncertain')
+  const verify = () => runFeedback(ctx, { ...update, action: 'verify' }, { publisher })
+  settings.pending = 1
+  assert.equal((await verify()).status, 'remote_verified')
+  const report = JSON.parse(text(join(dir, 'report.json')))
+  assert.equal(report.mode, 'simulated')
+  assert.equal(report.head, 'b'.repeat(40))
+  assert.equal(report.before.qualityGateStatus, 'ERROR')
+  assert.equal(report.after.qualityGateStatus, 'OK')
+  assert.equal(report.after.headSha, report.head)
+  assert.equal(report.checks, 'success')
+  settings.quality = 'ERROR'
+  assert.equal((await runFeedback(ctx, update, { publisher })).status, 'no_actionable_findings')
+  assert.equal(settings.writes, 1)
+  assert.deepEqual(originals(), saved)
+  for (const file of readdirSync(dir)) assert.doesNotMatch(text(join(dir, file)), /private-|injected|Edit only/)
+})
+
+test('feedback: positive rejection is retryable once; test alteration, unchanged output and exhaustion', async t => {
+  const { ctx, command, binding, calls, settings, options, dir } = await feedbackFixture(t)
+  options.failure = 'test'
+  assert.equal((await runFeedback(ctx, command)).status, 'review')
+  const first = text(join(dir, 'state.json'))
+  options.failure = 'unchanged'
+  const retry = { ...binding, action: 'retry' as const }
+  assert.equal((await runFeedback(ctx, retry)).status, 'review')
+  await assert.rejects(runFeedback(ctx, retry), /exhausted/)
+  await assert.rejects(runFeedback(ctx, command), /exhausted/)
+  assert.equal(text(join(dir, 'state.json')), first)
+  assert.equal(calls.length, 5)
+  assert.equal(settings.writes, 0)
+})
+
+test('feedback: broad edit rejected, explicit second worker, no verification on unsuccessful checks', async t => {
+  const { ctx, command, binding, calls, options, settings, publisher } = await feedbackFixture(t)
+  options.failure = 'broad'
+  assert.equal((await runFeedback(ctx, command)).status, 'review')
+  options.failure = ''
+  const result = await runFeedback(ctx, { ...binding, action: 'retry' })
+  assert.ok(result.status === 'local_verified' && 'patchHash' in result && result.patchHash)
+  const update = { ...binding, action: 'update' as const, patchHash: result.patchHash }
+  const get = ctx.transport
+  let checks = 0
+  settings.check = 'failure'
+  ctx.transport = async (url, init) => {
+    const response = await get(url, init)
+    if (String(url).includes('/check-runs?')) {
+      checks++
+      settings.quality = 'ERROR'
+    }
+    return response
+  }
+  const uploaded = await runFeedback(ctx, update, { publisher })
+  assert.equal(uploaded.status, 'no_actionable_findings')
+  assert.equal(checks, 1)
+  assert.equal(settings.writes, 1)
+  assert.equal(calls.length, 5)
+  ctx.transport = get
+  settings.quality = 'OK'
+  settings.check = 'success'
+  const verified = await runFeedback(ctx, { ...update, action: 'verify' })
+  assert.equal(verified.status, 'remote_verified')
+  assert.equal(settings.writes, 1)
+})
+
+test('feedback: lost model outcome and interrupted intent never redispatch', async t => {
+  const { ctx, command, binding, calls, options, dir } = await feedbackFixture(t)
+  let state = '', journal = ''
+  options.failure = 'lost'
+  options.onCall = () => {
+    state = text(join(dir, 'state.json'))
+    journal = text(join(dir, 'tools.jsonl'))
+  }
+  assert.equal((await runFeedback(ctx, command)).status, 'review')
+  await assert.rejects(runFeedback(ctx, { ...binding, action: 'retry' }))
+  rmSync(join(dir, 'local.json'))
+  writeFileSync(join(dir, 'state.json'), state)
+  writeFileSync(join(dir, 'tools.jsonl'), journal)
+  await assert.rejects(runFeedback(ctx, { ...binding, action: 'resume' }), /Unresolved dispatch/)
+  assert.equal(calls.length, 4)
 })
 
 for (const [failure, count] of [['cause', 1], ['lost', 1], ['skip', 2], ['broad', 3], ['test', 3]] as const) {

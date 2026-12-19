@@ -2,14 +2,14 @@ import { isDeepStrictEqual } from 'node:util'
 import { repository } from '../scout/github.ts'
 import { guardianProcess } from './agent.ts'
 
-const project = 'Lokendra-Singh-Rajput_NightFix'
-const sonar = `https://sonarcloud.io/api/project_pull_requests/list?project=${project}`
+export const project = 'Lokendra-Singh-Rajput_NightFix'
+export const sonar = `https://sonarcloud.io/api/project_pull_requests/list?project=${project}`
 const maxBytes = 1024 * 1024
 const sha = /^[0-9a-f]{40}$/
 type Block = 'malformed' | 'unavailable' | 'timeout' | 'rate_limited' | 'partial_scan' | 'head_changed' |
   'project_mismatch' | 'branch_mismatch' | 'stale_analysis' | 'missing_analysis' | 'pending_analysis'
 
-class Blocked extends Error {
+export class Blocked extends Error {
   readonly reason: Block
   constructor(reason: Block) {
     super(reason)
@@ -31,7 +31,7 @@ export function parsePr(args: string[]) {
   return number
 }
 
-async function json(response: Response) {
+export async function responseData(response: Response) {
   const { status, headers, body } = response
   if (status === 429 || (status === 403 && (headers.has('retry-after') || headers.get('x-ratelimit-remaining') === '0'))) {
     throw new Blocked('rate_limited')
@@ -58,7 +58,7 @@ export async function get(url: string, transport: typeof fetch, signal: AbortSig
   try {
     const response = await transport(url, { method: 'GET', credentials: 'omit', redirect: 'error', cache: 'no-store',
       headers: { Accept: 'application/json' }, signal: deadline })
-    const data = await json(response)
+    const data = await responseData(response)
     deadline.throwIfAborted()
     return data
   } catch (error) {
@@ -68,7 +68,7 @@ export async function get(url: string, transport: typeof fetch, signal: AbortSig
   }
 }
 
-function head(data: Record<string, unknown>, pr: number) {
+export function head(data: Record<string, unknown>, pr: number) {
   const { head, base } = data
   object(head)
   object(base)
@@ -79,7 +79,7 @@ function head(data: Record<string, unknown>, pr: number) {
   return { sha: head.sha, branch: head.ref, base: base.ref }
 }
 
-function complete(value: Record<string, unknown>) {
+export function complete(value: Record<string, unknown>) {
   for (const key of ['partial', 'isPartial', 'partialScan', 'isPartialScan', 'partialAnalysis', 'isPartialAnalysis', 'incomplete', 'isOrphan']) {
     requireData(!(key in value) || value[key] === false, 'partial_scan')
   }
@@ -96,7 +96,7 @@ function complete(value: Record<string, unknown>) {
   }
 }
 
-function gate(data: Record<string, unknown>, pr: number, expected: ReturnType<typeof head>) {
+export function gate(data: Record<string, unknown>, pr: number, expected: ReturnType<typeof head>) {
   complete(data)
   const rows = data.pullRequests
   requireData(Array.isArray(rows))
@@ -124,7 +124,7 @@ function gate(data: Record<string, unknown>, pr: number, expected: ReturnType<ty
   const quality = row.status.qualityGateStatus
   if (quality === 'NONE' || quality === 'PENDING' || quality === undefined) throw new Blocked('pending_analysis')
   requireData(quality === 'OK' || quality === 'ERROR')
-  return quality
+  return { quality, analysisDate: row.analysisDate }
 }
 
 export async function checkPr(pr: number, transport: typeof fetch = fetch,
@@ -143,7 +143,7 @@ export async function checkPr(pr: number, transport: typeof fetch = fetch,
       const analysis = await get(sonar, transport, signal)
       const last = await current()
       requireData(isDeepStrictEqual(first, last), 'head_changed')
-      const qualityGateStatus = gate(analysis, pr, first)
+      const { quality: qualityGateStatus } = gate(analysis, pr, first)
       const result = { ...target, headSha: first.sha, qualityGateStatus }
       return qualityGateStatus === 'OK'
         ? { ...result, status: 'gate_ok' as const, exitCode: 0 }

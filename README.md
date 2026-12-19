@@ -300,3 +300,49 @@ Run `npm run doctor` to see pending items. It returns a nonzero status until all
 - Node 25.5.0 was used locally. Its built-in SQLite module is experimental.
 
 [Hackathon resources](https://www.wemakedevs.org/hackathons/nightshift/resources)
+
+## Phase 4D: Omega-supervised SonarQube feedback
+
+### Inspect SonarQube feedback on a pull request
+
+Run `npm run feedback -- inspect --pr 11` with the number of an open NightFix pull request. Guardian reads GitHub and SonarQube anonymously inside Omega. It compares the PR head, base and analysis before and after reading up to 500 unresolved findings. Output includes counts and rule IDs. Issue messages stay out of the report.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | `gate_ok` for the reported PR head at inspection time |
+| 1 | SonarQube returned ERROR. `gate_failed` includes potential candidates. `no_actionable_findings` still means the gate failed. |
+| 2 | Pending, stale, blocked, invalid input or a service error. Check the reported reason before retrying. |
+
+Inspection cannot call Tirion, publish changes or grant merge approval. A candidate count only identifies possible matches for the supported rule. A correction needs separate proof of the original repair, draft identity and exact edited span. A PR pass does not establish the quality gate on main.
+
+### Correct a published v2 repair, not a development PR
+
+Use Node 25.5.0, the locked dependencies, the original trusted checkout and private run directory. **PR 11 is an inspection example, not an approval.** Neither a PR number alone nor a local preview is eligible. Use the original GitHub v2 run UUID, its approved `patchHash` and the PR in its `publication.json`. The opt-in issue, revision, `main` base and tree, generated files, commit message and parent, branch ref, draft marker, repository and current SHA must still match. No fetching or checkout of PR code.
+
+```sh
+# Set PR, ID and ORIGINAL from that publication. Do not substitute the development PR.
+npm run feedback -- correct --pr "$PR" --run-id "$ID" --original-hash "$ORIGINAL"
+```
+
+`correct` can spend model quota but cannot upload. An exact-head `ERROR` must have only one or two unresolved `typescript:S6353` findings, each on an exact `[0-9]` token of the newly added paired decimal guard for 401, 403 or 429. This relies on Sonar's PR new-code scope and independently proves introduction by the approved edit. Explicitly old, mixed, ambiguous, unsupported or misplaced findings require review. A pass, pending or stale analysis does not trigger a worker. If the approved guard already uses `\d`, this rule has nothing to fix.
+
+Omega checkpoints Scout (binding and scan), Detective (attribution), Reproducer (original red), Surgeon and Guardian. Immediately before dispatch it rechecks the same analysis. Surgeon makes **one restricted headless Tirion call per attempt** with the isolated classifier excerpt, validated location and trusted rule guidance. It sees no remote prose, tests, checkout or credentials. Only the model's proposed edit is considered; no replacement fallback or shell tools. The v2 grammar requires identical classes on both sides of that alternative. Guardian reruns the byte-identical regression red on the base and green on the candidate, all controls, project tests and build. It reconstructs the parent and candidate Git trees in isolation and requires a one-source-file diff, no test changes. Trust the pinned project, installed tools and host as in 4C.
+
+Review `.data/github-repair/$ID/feedback/1/` (or `2/` after an explicit retry). `local.json` records the decision; only `local_verified` yields a new `patchHash`. Compare `shasum -a 256 correction.diff` in that directory with the hash, review the actual diff, `guardian.json` and the original regression. **Local success is not remote approval.**
+
+```sh
+# Only after separately approving this exact correction, set NEW to its SHA-256.
+npm run feedback -- update --pr "$PR" --run-id "$ID" --original-hash "$ORIGINAL" --patch-hash "$NEW"
+# Read-only remote reconciliation / recheck. Never retries an upload.
+npm run feedback -- verify --pr "$PR" --run-id "$ID" --original-hash "$ORIGINAL" --patch-hash "$NEW"
+```
+
+Only `update` can use the local GitHub CLI sign-in. It revalidates the journal, evidence, reconstructed diff, draft and failed analysis before journaling a single GitHub GraphQL `createCommitOnBranch` with `expectedHeadOid`, the fixed repair branch and just the reviewed source. It cannot open a PR, force-push, amend, merge or override protections. The compare-and-swap protects the branch tip, not a simultaneous issue or PR metadata change; verification rechecks those separately. If `intent.json` exists, even another `update` only reconciles. On `mutation_uncertain` use `verify`; only an exact commit message, parent, tree, ref and bound draft can resolve the intent. An unchanged or conflicting ref is **not** permission to resend. Preserve all records and investigate.
+
+Omega polls immediately and after 5, 10 and 20 seconds (four observations per invocation; 4-minute update/verification deadline). `remote_verified` requires a newer exact-SHA Guardian `OK`, successful nonempty GitHub checks/statuses, a stable repeat observation and revalidated draft. Pending, stale, incomplete, rate-limited or failing results are not verification. Anonymous read limits apply. `report.json` is the latest remote view; `remote-<hash>.json` preserves each transition. Before/after evidence includes SHA, gate, analysis time, counts, rule IDs and hashes when available; `mode` distinguishes `live` from `simulated`. Only the specified corrected SHA is covered. No polling daemon or automatic second model request.
+
+### Recovery and offline proof
+
+- Use `resume` instead of `correct` with the same arguments only for an interrupted running attempt. The original run lock, private sync checkpoints, linked receipts, timeline and tool journal guard replay. A verified Surgeon receipt can resume into Guardian without redispatch. Unresolved dispatch, corruption, cancellation or expiration stops the run. The correction budget is 16 minutes including downtime; Tirion has 150 seconds plus 10 seconds supervisor headroom. Synchronous project checks have their own subprocess timeouts and may delay cancellation.
+- Use `retry` instead of `correct` only for a first `review` with `retryable: true` (confirmed worker completion but invalid files). There are at most two correction attempts per original run, no automatic model retries. A successful shorthand change exhausts this edit grammar; a further gate failure needs review, not a reversal. Checksums detect inconsistency, not deliberate rewriting by a trusted host owner. Keep all evidence private.
+- `npm run check` exercises `tests/feedback.test.ts` and `tests/generalized-repair.test.ts` with synthetic Git data, injected HTTP, intercepted Tirion, real Omega and Node. Coverage includes rejected bindings, spans and worker edits, checkpoint recovery, retry limits, explicit digest approval, lost mutation response, duplicate prevention, failed checks and verified corrected head. This is **offline proof only**, not evidence of live authentication, model behavior, GraphQL acceptance or Sonar rule emission.
