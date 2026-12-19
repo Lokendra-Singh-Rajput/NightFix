@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { isDeepStrictEqual as same } from 'node:util'
@@ -11,7 +11,7 @@ export type Pin = { issue: Issue, base: string, tree: string, blob: string, test
 
 function command(cwd: string, program: string, args: string[], extra = {}, status = 0) {
   const result = spawnSync(program, args, { cwd, encoding: 'utf8', timeout: 120_000, killSignal: 'SIGKILL',
-    maxBuffer: 4 * 1024 * 1024, env: { PATH: process.env.PATH, HOME: cwd, npm_config_offline: 'true',
+    maxBuffer: 4 * 1024 * 1024, env: { PATH: process.env.PATH, HOME: cwd, TMPDIR: realpathSync(tmpdir()), npm_config_offline: 'true',
       GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_NO_LAZY_FETCH: '1',
       GIT_NO_REPLACE_OBJECTS: '1', GIT_TERMINAL_PROMPT: '0', ...extra } })
   ensure(!result.error && !result.signal && result.status === status, `Isolated ${program} failed (${result.status})`)

@@ -213,6 +213,10 @@ These commands **can spend provider quota**, but never write to GitHub. Omega ru
 
 Inspect `report.json`, child receipts, `regression.test.ts`, `diagnose.ts` and `repair.diff` privately. Only `local_verified` yields an approvable SHA-256 `patchHash`. Only the single source edit and one new `tests/diagnose-<code>.test.ts` are admitted. Guardian independently repeats the exact one-assertion failure and green on the same test, checks other boundaries and classifications, runs the project's complete Node test glob with TAP accounting (no skips, todos or cancellations) and `npm run build`, then checks the isolated index and tree. This is not remote verification.
 
+### Recheck after a Guardian failure
+
+If the journal records four completed stages and a failed Guardian attempt, fix the verification environment and run `npm run repair -- recheck --run-id <UUID>`. This validates the original journal, receipts, live issue and base commit before running Guardian again on the saved test and repair. It makes no model calls. The original review report stays intact. A successful `recheck.json` binds the new Guardian receipt to the patch hash for publication. Earlier failures and uncertain worker outcomes remain blocked.
+
 ### Explicit publication and remaining live acceptance
 
 Only `publish` enables GitHub writes. After human review and authorization for the **exact** repair, not the orchestration PR:

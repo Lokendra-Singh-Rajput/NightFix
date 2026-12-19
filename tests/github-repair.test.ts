@@ -231,6 +231,29 @@ test('verified preview, staged publication, lost draft response, idempotent resu
   assert.deepEqual(calls, ['reproducer', 'surgeon'])
 })
 
+test('Guardian recheck preserves failed review, uses no new worker and binds publication to the verified patch', async t => {
+  const { ctx, calls, writes, dir, state, publisher } = fixture(t)
+  const result = await preview(ctx, { async afterCheckpoint(name) {
+    if (name === 'surgeon') rmSync(join(ctx.repo, 'node_modules'))
+  } })
+  assert.equal(result.status, 'review')
+  assert.deepEqual(result.completed, stages.slice(0, 4))
+  const root = dir(result.runId)
+  const original = () => ['state.json', 'tools.jsonl', 'report.json'].map(file => text(join(root, file)))
+  const saved = original()
+  symlinkSync(resolve('node_modules'), join(ctx.repo, 'node_modules'), 'dir')
+  const retry = () => run(ctx, ['recheck', '--run-id', result.runId])
+  const checked = await retry()
+  assert.ok(checked.status === 'local_verified' && 'patchHash' in checked && checked.patchHash)
+  assert.deepEqual(original(), saved)
+  await assert.rejects(retry())
+  await assert.rejects(publish(ctx, result.runId, '0'.repeat(64), publisher))
+  assert.deepEqual(writes, [])
+  state.tree = JSON.parse(text(join(root, 'guardian.json'))).tree
+  assert.equal((await publish(ctx, result.runId, checked.patchHash, publisher)).status, 'draft')
+  assert.deepEqual(calls, ['reproducer', 'surgeon'])
+})
+
 for (const failure of ['lost', 'skip', 'extra', 'edit', 'test', 'project']) {
   test(`fail closed without retry: ${failure}`, async t => {
     const { ctx, calls, writes } = fixture(t, failure)
@@ -239,6 +262,7 @@ for (const failure of ['lost', 'skip', 'extra', 'edit', 'test', 'project']) {
     assert.equal(result.patchHash, undefined)
     assert.equal(result.completed.length, failure === 'project' ? 4 : ['edit', 'test'].includes(failure) ? 3 : 2)
     await assert.rejects(preview(ctx, { resume: result.runId }))
+    await assert.rejects(run(ctx, ['recheck', '--run-id', result.runId]))
     assert.deepEqual(calls, result.completed.length === 2 ? ['reproducer'] : ['reproducer', 'surgeon'])
     assert.deepEqual(writes, [])
   })

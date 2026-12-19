@@ -96,7 +96,7 @@ function validateTimeline(s: WorkflowState) {
     expected.push({ type: 'verified', stage, childId })
     if (s.completed.includes(stage)) expected.push({ type: 'completed', stage, childId })
   }
-  if (s.status === 'local_verified') {
+  if (s.status === 'local_verified' || s.status === 'review') {
     ensure(s.timeline.at(-1)?.type === 'finished')
     expected.push({ type: 'finished' })
   }
@@ -118,7 +118,12 @@ export async function checkJournal(dir: string, s: WorkflowState, store: FileOme
   validateTimeline(s)
   const raw = toolsText(dir)
   const records = await store.list()
-  ensure(records.length === Object.keys(s.evidence).length, 'Unverified native claim')
+  const review = s.status === 'review'
+  if (review) {
+    ensure(same(s.completed, stages.slice(0, 4)) && same(Object.keys(s.evidence), s.completed) &&
+      s.checkpoint?.phase === 'after_superstep' && hash(raw) === s.journalHash)
+  }
+  ensure(records.length === Object.keys(s.evidence).length + Number(review), 'Unverified native claim')
   for (const stage of stages.slice(0, records.length)) {
     const matches = records.filter(r => r.metadata?.workflowNodeId === stage)
     ensure(matches.length === 1)
@@ -129,6 +134,10 @@ export async function checkJournal(dir: string, s: WorkflowState, store: FileOme
       input.nodeId === stage && input.name === stage && input.superstep === stages.indexOf(stage) + 1 && input.attempt === 1)
     // Omega runs the receipt-only (readOnly) handler without appending a second outcome.
     // A completed checkpoint may therefore still have a started claim, but only across a resume.
+    if (review && stage === 'guardian') {
+      ensure(record.status === 'failed' && record.result === undefined)
+      continue
+    }
     const verifiedAt = s.timeline.findIndex(e => e.stage === stage && e.type === 'verified')
     const completedAt = s.timeline.findIndex(e => e.stage === stage && e.type === 'completed')
     const replay = completedAt < 0 || s.timeline.slice(verifiedAt + 1, completedAt).some(e => e.type === 'resumed')

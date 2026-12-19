@@ -11,7 +11,7 @@ import { checkJournal, initial, save, type WorkflowState } from '../state.ts'
 import { stage } from './checkout.ts'
 import { sourceHash, testsHash } from './contract.ts'
 import { positive } from './scout.ts'
-import { performer, restore } from './stages.ts'
+import { current, performer, restore } from './stages.ts'
 
 const graph = defineWorkflow({ id: 'nightfix-github-4b', name: 'NightFix GitHub',
   steps: stages.map(name => toolStep(name, name, { arguments: {} })) }).workflow
@@ -25,7 +25,7 @@ function create(dir: string, requested: number | null): State {
   return { ...state, versions: { ...state.versions, sourceHash: hash(sourceHash + testsHash) }, requested }
 }
 
-async function load(repo: string, dir: string, status: 'running' | 'local_verified') {
+async function load(repo: string, dir: string, status: 'running' | 'local_verified' | 'review') {
   const raw = read(join(dir, 'state.json'))
   const { checksum, ...state } = JSON.parse(raw)
   const expected = create(dir, state.requested)
@@ -86,13 +86,53 @@ export async function preview({ repo, data, transport }: Context, options: {
   })
 }
 
+async function reviewed(repo: string, dir: string) {
+  const original = await load(repo, dir, 'review')
+  ensure(read(join(dir, 'report.json')) === JSON.stringify(report(original.state)) + '\n')
+  return original
+}
+
+// Preserve the original failed Omega journal and report. Run only the independent verifier.
+export async function recheck(ctx: Context, id: string) {
+  return locked(ctx.data, id, async dir => {
+    const { state, evidence } = await reviewed(ctx.repo, dir)
+    const path = join(dir, 'recheck.json')
+    ensure(evidence.target && !existsSync(path) && !existsSync(join(dir, 'guardian.json')) &&
+      !existsSync(join(dir, 'publication.json')))
+    const signal = AbortSignal.timeout(300_000)
+    await current(ctx.repo, evidence.target, ctx.transport, signal)
+    const links = { ...state.evidence }
+    const guardian = await performer(undefined, ctx.transport)(ctx.repo, dir, 'guardian', links, signal,
+      () => { throw new Error('Model dispatch forbidden during verification') })
+    const { patchHash } = restore(ctx.repo, dir, links)
+    const result = { runId: id, status: 'local_verified', previous: 'review', guardian, patchHash }
+    atomic(path, JSON.stringify(result) + '\n')
+    return result
+  })
+}
+
+async function verified(repo: string, dir: string, digest: string) {
+  const path = join(dir, 'recheck.json')
+  if (existsSync(path)) {
+    const { state } = await reviewed(repo, dir)
+    const raw = read(path, 2048)
+    const { guardian } = JSON.parse(raw)
+    const evidence = restore(repo, dir, { ...state.evidence, guardian })
+    ensure(raw === JSON.stringify({ runId: state.runId, status: 'local_verified', previous: 'review',
+      guardian, patchHash: evidence.patchHash }) + '\n')
+    return evidence
+  }
+  const { state, evidence } = await load(repo, dir, 'local_verified')
+  ensure(state.checkpoint?.phase === 'finished' && state.evidence.guardian)
+  ensure(read(join(dir, 'report.json')) === JSON.stringify(report(state, digest)) + '\n')
+  return evidence
+}
+
 export async function approved<T>(ctx: Context, id: string, digest: string,
   operation: (input: Approval) => Promise<T>) {
   return locked(ctx.data, id, async dir => {
-    const { state, evidence } = await load(ctx.repo, dir, 'local_verified')
-    ensure(state.checkpoint?.phase === 'finished' && state.evidence.guardian)
-    const { target, test, edited, patchHash, tree } = evidence
-    ensure(target && patchHash === digest && read(join(dir, 'report.json')) === JSON.stringify(report(state, digest)) + '\n')
+    const { target, test, edited, patchHash, tree } = await verified(ctx.repo, dir, digest)
+    ensure(target && patchHash === digest)
     const rebuilt = stage(ctx.repo, target, test, edited)
     ensure(rebuilt.tree === tree && rebuilt.patchHash === digest)
     return operation({ dir, target, tree, patchHash, files: rebuilt.files, runId: id, branch: `nightfix/repair-${id}` })

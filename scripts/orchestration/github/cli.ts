@@ -6,7 +6,7 @@ import { checkout, diagnose } from './checkout.ts'
 import { publish, remote } from './publish.ts'
 import { positive } from './scout.ts'
 import { scout } from './stages.ts'
-import { preview, type Context } from './workflow.ts'
+import { preview, recheck, type Context } from './workflow.ts'
 
 export function parseArgs(args: string[]) {
   const [action = 'scan', flag, value, hashFlag, digest] = args
@@ -18,7 +18,7 @@ export function parseArgs(args: string[]) {
     return { action, issue } as const
   }
   ensure(flag === '--run-id' && uuid.test(value))
-  if (action === 'resume') {
+  if (action === 'resume' || action === 'recheck') {
     ensure(args.length === 3)
     return { action, runId: value } as const
   }
@@ -34,6 +34,7 @@ export async function run(ctx: Context, args: string[]) {
     checkout(ctx.repo, pin, root => diagnose(root, pin.issue.caseId))
     return { repository, status: 'eligible', modelCalls: 0, ...pin }
   }
+  if (command.action === 'recheck') return recheck(ctx, command.runId)
   if (command.action === 'publish') return publish(ctx, command.runId, command.digest)
   if (command.action === 'verify') return remote(ctx, command.runId, command.digest)
   const started = (id: string) => console.error('NightFix GitHub:', id)
