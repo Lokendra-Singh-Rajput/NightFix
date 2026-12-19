@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { checkPr, get } from '../../guardian/pr.ts'
@@ -11,7 +10,9 @@ import { approved, type Approval, type Context } from './workflow.ts'
 
 // This transport exists only inside the explicit publication path. Never inject into Scout or Guardian.
 function authenticated(): typeof fetch {
-  const token = execFileSync('gh', ['auth', 'token', '--hostname', 'github.com', '--no-refresh'],
+  const gh = ['/opt/homebrew/bin/gh', '/usr/local/bin/gh', '/usr/bin/gh'].find(path => existsSync(path))
+  ensure(gh)
+  const token = execFileSync(gh, ['auth', 'token', '--hostname', 'github.com', '--no-refresh'],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10_000 }).trim()
   ensure(token && !/\s/.test(token))
   return (url, init) => {
@@ -92,7 +93,9 @@ function commitData(a: Approval, j: Journal) {
   const identity = `${author.name} <${author.email}> ${Date.parse(author.date) / 1000} +0000`
   const raw = `tree ${a.tree}\nparent ${a.target.base}\nauthor ${identity}\ncommitter ${identity}\n\n${message(a)}`
   // On a lost POST response, look up the deterministic Git object instead of posting again.
-  const expected = createHash('sha1').update(`commit ${Buffer.byteLength(raw)}\0${raw}`).digest('hex')
+  const expected = execFileSync('/usr/bin/git', ['hash-object', '-t', 'commit', '--stdin'],
+    { input: raw, encoding: 'utf8', timeout: 10_000, env: { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } }).trim()
+  sha(expected)
   return { expected, payload: { tree: a.tree, parents: [a.target.base], message: message(a), author, committer: author } }
 }
 

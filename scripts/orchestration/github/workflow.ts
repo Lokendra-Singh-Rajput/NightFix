@@ -30,8 +30,9 @@ async function load(repo: string, dir: string, status: 'running' | 'local_verifi
   const { checksum, ...state } = JSON.parse(raw)
   const expected = create(dir, state.requested)
   ensure(checksum === hash(JSON.stringify(state)) && raw === JSON.stringify({ ...state, checksum }) + '\n')
+  const requiredKeys = [...Object.keys(expected), 'checkpoint', 'workflowRunId']
   ensure(state.runId === basename(dir) && same(state.versions, expected.versions) && state.status === status &&
-    same(Object.keys(state).sort(), [...Object.keys(expected), 'checkpoint', 'workflowRunId'].sort()))
+    Object.keys(state).length === requiredKeys.length && requiredKeys.every(key => Object.hasOwn(state, key)))
   await checkJournal(dir, state, new FileOmegaDurableTaskJournalStore(join(dir, 'tools.jsonl')), graph)
   const evidence = restore(repo, dir, state.evidence)
   if (evidence.target && state.requested !== null) ensure(evidence.target.issue.number === state.requested)
