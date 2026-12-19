@@ -51,7 +51,7 @@ function parseItem(item: unknown) {
     number, kind: 'candidates',
     candidate: {
       number, title: Array.from(clean).slice(0, 160).join('') || '(no visible title)',
-      url: `https://github.com/${repository}/issues/${number}`, ...ranking
+      ...ranking
     }
   } as const
 }
@@ -70,6 +70,14 @@ function requestFailure(error: unknown, signal: AbortSignal) {
 }
 
 export async function scan(scope: Scope, counts: Counts, signal: AbortSignal, transport: typeof fetch) {
+  const { partial, candidates } = await rankIssues(scope, counts, signal, transport)
+  return { partial, candidates: candidates.map(({ number, title, ...ranking }) => ({
+    number, title, url: `https://github.com/${repository}/issues/${number}`, ...ranking
+  })) }
+}
+
+// Local inputs share the entire Scout pipeline but must never acquire GitHub links.
+export async function rankIssues(scope: Scope, counts: Counts, signal: AbortSignal, transport: typeof fetch) {
   const quiet = { debug() {}, info() {}, warn() {}, error() {} }
   const github = new Octokit({
     retry: { enabled: false }, throttle: { enabled: false }, log: quiet,
