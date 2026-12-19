@@ -8,7 +8,7 @@ import { DemoFailure, type Journal } from './evidence.ts'
 // Keep the raw CLI aggregate inside the process. Diagnostics are selected, not copied.
 export function diagnose(text: string) {
   if (/not logged in|not signed in|sign in required|login required/i.test(text)) return 'Tirion provider sign-in required'
-  if (/401|unauthorized|invalid[_ ]api[_ ]key|invalid_grant/i.test(text)) return 'Tirion provider rejected authentication'
+  if (/(?<!\d)401(?!\d)|unauthorized|invalid[_ ]api[_ ]key|invalid_grant/i.test(text)) return 'Tirion provider rejected authentication'
   if (/403|forbidden/i.test(text)) return 'Tirion provider refused access (403)'
   if (/429|rate.limit|quota exceeded/i.test(text)) return 'Tirion provider rate or quota limit'
   if (/operation not permitted|permission denied|EACCES|EPERM/i.test(text)) return 'OS denied Tirion access'
