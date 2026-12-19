@@ -50,7 +50,7 @@ export function assess(result: ReturnType<typeof runRegression>) {
   return { testExitCode: exitCode, status: 'failed' as const, orchestratorExitCode: 1, reason: 'Invalid regression result' }
 }
 
-function workspace(parent: string, files: Record<string, string>) {
+export function workspace(parent: string, files: Record<string, string>) {
   const root = mkdtempSync(join(parent, 'fixture-'))
   for (const [name, text] of Object.entries(files)) writeFileSync(join(root, name), text, { flag: 'wx', mode: 0o600 })
   ensure(isDeepStrictEqual(snapshot(root), files), 'Fixture restoration failed')

@@ -110,6 +110,22 @@ A successful handoff is `.data/reproducer/<UUID>/days.test.ts` and `receipt.json
 
 `npm run check` uses synthetic inputs and intercepts the worker command before spawning Tirion. It exercises the real local SDK, supervisor and Node verifier without proving live authentication or model output. Tirion is the primary coding tool for Phase 3C.
 
+## Phase 3D: Surgeon (local demo only)
+
+From the owner's authenticated terminal, supply the **Reproducer run ID** from a successful Phase 3C receipt, not a Detective ID or public proof. Replace `<UUID>` without the angle brackets:
+
+```sh
+npm run surgeon -- --local-demo --run-id <UUID>
+```
+
+This is a **live Tirion request** using the Phase 1 prerequisites and existing provider quota. There is no latest-run lookup, GitHub request, repository edit or publication. Surgeon reads only the named private Reproducer handoff, not the issue. It checks the compact receipt schema, IDs, timestamps, hashes and exact regression against the pinned in-memory `days.ts` and the proposal derived from it: `inclusiveDays(4, 4)` must return 1, not 0. The receipt must show orchestrator exit 0, test exit 1, one expected assertion failure and no skips. Missing, linked, oversized, unexpected or inconsistent artifacts stop the run before model use.
+
+An in-memory Omega SDK agent runs the restricted Node verifier on a fresh copy to confirm that failure. It then gives the Core `TirionWorker` **one dispatch** in a separate scratch directory, with the validated fixture, fixed instructions and numeric case. No probe or retry. The Phase 3C file-tool restrictions and time limits apply. Only the return expression may change. Surgeon rejects extra files, any test byte change and unsupported arithmetic before executing the repair. In a third workspace the original regression must pass once with zero skips, and three independent inclusive ranges must also pass. A constant answer is not a fix.
+
+`status: fixed` and exit 0 mean the private `.data/surgeon/<new UUID>/` contains `fixed.ts`, `fix.diff` and `receipt.json`. The receipt links the input run and receipt digest, original/fixed source, patch and test hashes, numeric case, red/green counts, timings and Omega/Tirion metadata. The Reproducer evidence stays untouched. Validation, cancellation, authentication, timeout or verification failures exit nonzero; a failed receipt is not a repair. As in earlier phases, hashes check consistency, not provenance against a writer who can replace local evidence. Keep `.data/` private.
+
+Tirion is the primary coding tool for Phase 3D. `npm run check` uses synthetic inputs, the real local Omega and Node verification paths, and an intercepted worker command. It makes no API or model calls and does not establish live authentication.
+
 ## On this Mac
 
 Run `npm run setup` from this directory in a network-enabled terminal. This starts Docker Desktop, installs the locked dependencies, adds the Omega CLI and libraries, Fastify, Drizzle and Octokit on first setup, then checks the build. It installs missing GitHub CLI via Homebrew and Tirion via the official installer. Review scripts/setup.sh before running if you have existing custom installations.

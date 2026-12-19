@@ -4,5 +4,5 @@
     "strict":true, "noEmit":true, "allowImportingTsExtensions":true,
     "jsx":"react-jsx", "types":["node","vite/client"], "skipLibCheck":true
   },
-  "include":["src","server","scripts/omega-tirion","scripts/scout","scripts/detective","scripts/reproducer","tests","vite.config.ts"]
+  "include":["src","server","scripts/omega-tirion","scripts/scout","scripts/detective","scripts/reproducer","scripts/surgeon","tests","vite.config.ts"]
 }
