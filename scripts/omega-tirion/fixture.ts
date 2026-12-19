@@ -48,6 +48,7 @@ export function restore(dir: string, state: State) {
 }
 
 export function snapshot(root: string) {
+  ensure(lstatSync(root).isDirectory(), 'Unexpected fixture root or link')
   const files: Record<string, string> = {}
   for (const name of readdirSync(root)) {
     const path = join(root, name)
@@ -62,12 +63,32 @@ export function snapshot(root: string) {
 
 // Accept only this tiny fixture language before executing or publishing any model-authored bytes.
 // Fixed imports, one numeric assertion, a single pure arithmetic expression. No free text or comments.
-export function validateTest(text: string) {
-  const compact = text.replace(/[ \t\r\n]/g, '').replaceAll('"', "'")
-  const imports = ["importtestfrom'node:test'", "importassertfrom'node:assert/strict'", "import{inclusiveDays}from'./days.ts'"]
-  const body = imports.reduce((s, line) => s.replace(line, ''), compact).replace(/^;+/, '')
-  if (!/^test\('sameday',\(\)=>\{assert\.(?:strictEqual|equal)\(inclusiveDays\(([1-9]),\1\),1\);?\}\);?$/.test(body) ||
-      !imports.every(line => compact.includes(line))) throw new DemoFailure('Unexpected regression test structure')
+export function validateTest(text: string, requested?: { start: number, end: number, expected: number }) {
+  // Consume whole import statements once each. Never strip whitespace inside module names or identifiers.
+  const imports = [
+    /^import\s+test\s+from\s*(['"])node:test\1[ \t]*(?:;|[\r\n])/,
+    /^import\s+assert\s+from\s*(['"])node:assert\/strict\1[ \t]*(?:;|[\r\n])/,
+    /^import\s*\{\s*inclusiveDays\s*\}\s*from\s*(['"])\.\/days\.ts\1[ \t]*(?:;|[\r\n])/
+  ]
+  const invalid = 'Unexpected regression test structure'
+  ensure(!/[^\x20-\x7e\t\r\n]/.test(text), invalid)
+  let body = text.trim()
+  while (imports.length) {
+    const index = imports.findIndex(pattern => pattern.test(body))
+    ensure(index !== -1, invalid)
+    body = body.replace(imports.splice(index, 1)[0], '').trimStart()
+  }
+  const header = /^test\s*\(\s*(['"])(same[ \t]*day)\1\s*,\s*\(\s*\)\s*=>\s*\{\s*/.exec(body)
+  ensure(header && (!requested || header[2] === 'same day'), invalid)
+  const assertion = /^assert\s*\.\s*(?:strictEqual|equal)\s*\(\s*inclusiveDays\s*\(\s*([1-9])\s*,\s*([1-9])\s*\)\s*,\s*(1)\s*\)/
+  const call = assertion.exec(body.slice(header[0].length))
+  ensure(call && call[1] === call[2], invalid)
+  ensure(/^\s*;?\s*\}\s*\)\s*;?$/.test(body.slice(header[0].length + call[0].length)), invalid)
+  if (requested) {
+    const [start, end, expected] = call.slice(1).map(Number)
+    ensure(start === requested.start && end === requested.end && expected === requested.expected,
+      'Regression does not match the proposed case')
+  }
 }
 
 export function validateFix(text: string) {
@@ -103,7 +124,7 @@ function node(root: string, args: string[]) {
 export function runRegression(root: string) {
   const { stdout, status } = node(root, ['--test', '--test-isolation=none', '--test-reporter=tap', regression])
   const count = (field: string) => Number(stdout.match(new RegExp(`^# ${field} (\\d+)$`, 'm'))?.[1] ?? -1)
-  const assertion = /code: 'ERR_ASSERTION'/.test(stdout) && /expected: 1\b/.test(stdout) && /actual: 0\b/.test(stdout)
+  const assertion = /^ +code: 'ERR_ASSERTION'$/m.test(stdout) && /^ +expected: 1$/m.test(stdout) && /^ +actual: 0$/m.test(stdout)
   const one = count('tests') === 1 && ['skipped', 'cancelled', 'todo'].every(key => count(key) === 0)
   const passed = one && status === 0 && count('pass') === 1 && count('fail') === 0
   const failed = one && status === 1 && count('pass') === 0 && count('fail') === 1 && assertion

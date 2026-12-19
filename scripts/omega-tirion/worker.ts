@@ -24,16 +24,19 @@ export class TirionWorker {
   private supervisor = new SubagentSupervisor({
     runner: new CommandSubagentRunner(), store: new InMemorySubagentSessionStore(), maxConcurrent: 1
   })
-  private journal: Journal
+  private runId: string
+  private journal?: Journal
   private signal: AbortSignal
-  constructor(journal: Journal, signal: AbortSignal) {
-    this.journal = journal
+  // A stand-alone run ID has no recovery journal and never authorizes a retry.
+  constructor(run: Journal | string, signal: AbortSignal) {
+    this.runId = typeof run === 'string' ? run : run.runId
+    if (typeof run !== 'string') this.journal = run
     this.signal = signal
   }
 
   dispose() { this.supervisor.dispose() }
 
-  async run(root: string, task: string, unchanged: () => boolean, challenge?: string) {
+  async run(root: string, task: string, unchanged?: () => boolean, challenge?: string) {
     const local = join(homedir(), '.local', 'bin', 'tirion')
     const seconds = challenge ? 60 : 150
     const timeoutMs = (seconds + 10) * 1000
@@ -42,10 +45,10 @@ export class TirionWorker {
     try {
       for (let attempt = 1; ; attempt++) {
         this.signal.throwIfAborted()
-        this.journal.event('worker.dispatch', { attempt })
+        this.journal?.event('worker.dispatch', { attempt })
         const session = await this.supervisor.start({
           task, sandbox, signal: this.signal, traceValueFree: true,
-          parent: { agentId: 'nightfix-lead', runId: this.journal.runId },
+          parent: { agentId: 'nightfix-lead', runId: this.runId },
           profile: {
             id: 'tirion', name: 'Tirion', runtime: 'code-agent', timeoutMs,
             command: existsSync(local) ? local : 'tirion',
@@ -57,20 +60,20 @@ export class TirionWorker {
           }
         })
         const sessionId = session.id
-        this.journal.event('worker.started', { sessionId, attempt, timeoutMs })
+        this.journal?.event('worker.started', { sessionId, attempt, timeoutMs })
         const { result, status, error } = await this.supervisor.wait(sessionId)
         let reply
         try { reply = JSON.parse(result?.stdout ?? '') } catch { /* CLI startup failures may have no JSON */ }
         const modelSteps = Number.isSafeInteger(reply?.model_steps) ? reply.model_steps : 0
         const details = { sessionId, attempt, status, exitCode: result?.exitCode ?? null,
           durationMs: result?.durationMs ?? 0, modelSteps }
-        this.journal.event('worker.finished', details)
+        this.journal?.event('worker.finished', details)
         if (status === 'succeeded' && result?.exitCode === 0 && reply?.exit_code === 0 &&
             reply.outcome?.status === 'completed' && modelSteps > 0) {
           if (challenge && reply.final_text?.trim() !== challenge) throw new DemoFailure('Tirion challenge mismatch')
           return details
         }
-        if (attempt === 1 && result?.exitCode === 75 && reply?.exit_classification === 'connection_lost' && unchanged()) {
+        if (this.journal && attempt === 1 && result?.exitCode === 75 && reply?.exit_classification === 'connection_lost' && unchanged?.()) {
           this.journal.retry()
           await delay(1000, undefined, { signal: this.signal })
           continue
