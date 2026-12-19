@@ -83,7 +83,8 @@ export function validateTest(text: string, requested?: { start: number, end: num
   const assertion = /^assert\s*\.\s*(?:strictEqual|equal)\s*\(\s*inclusiveDays\s*\(\s*([1-9])\s*,\s*([1-9])\s*\)\s*,\s*(1)\s*\)/
   const call = assertion.exec(body.slice(header[0].length))
   ensure(call && call[1] === call[2], invalid)
-  ensure(/^\s*;?\s*\}\s*\)\s*;?$/.test(body.slice(header[0].length + call[0].length)), invalid)
+  const tail = body.slice(header[0].length + call[0].length).trimStart()
+  ensure(/^(?:;\s*)?\}\s*\)\s*;?$/.test(tail), invalid)
   if (requested) {
     const [start, end, expected] = call.slice(1).map(Number)
     ensure(start === requested.start && end === requested.end && expected === requested.expected,
