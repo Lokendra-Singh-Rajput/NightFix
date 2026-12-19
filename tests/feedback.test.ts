@@ -85,6 +85,16 @@ test('inspect validates every page and outputs only sanitized counts and rules',
   assert.equal((await run(pr, failed, page(rows, 101), page([rows[0]], 101, 2))).status, 'blocked')
 })
 
+test('inspect lists unique rule IDs in stable order across response permutations', async () => {
+  const items = [item, { ...item, key: 'other', rule: 'typescript:S2871' }, { ...item, key: 'another' }]
+  for (const rows of [items, [...items].reverse()]) {
+    const result = await run(pr, failed, page(rows), failed, pr)
+    assert.ok('rules' in result)
+    assert.deepEqual(result.rules, ['typescript:S2871', 'typescript:S6353'])
+    assert.equal(result.count, 3)
+  }
+})
+
 test('inspect refuses stale heads, changed analysis, wrong base and incomplete or untrusted responses', async () => {
   const ok = gate('OK')
   const moved = { ...pr, head: { ...pr.head, sha: 'c'.repeat(40) } }

@@ -93,7 +93,8 @@ async function search(pr: number, transport: typeof fetch, signal: AbortSignal) 
   requireComplete(rows.size === total)
   const ordered = [...rows.values()].sort((a, b) => a.key.localeCompare(b.key))
   const spans = ordered.flatMap(row => row.span ? [row.span] : [])
-  return { count: rows.size, rules: [...new Set(ordered.map(row => row.id))].sort(),
+  const rules = [...new Set(ordered.map(row => row.id))].sort((a, b) => a.localeCompare(b, 'en'))
+  return { count: rows.size, rules,
     issueHash: hash(JSON.stringify(ordered)), candidates: spans.length, spans }
 }
 
