@@ -156,6 +156,29 @@ This command does not read local evidence. It uses anonymous HTTPS GET only, wit
 
 This is a point-in-time observation, **not** a check of unpublished changes, a merge decision or a guarantee the head will stay fixed. Anonymous API access and the expected response fields must be available. `npm run check` uses synthetic local evidence and injected HTTP responses, not live PR reads. Tirion is the primary coding tool for Phase 3E; Omega orchestrates verification, Node runs the inspected fixture, and the PR command uses native Fetch. No credentials or private data are sent to either service.
 
+## Phase 4A: one resumable local workflow
+
+From the checkout, use the locked dependencies, Node 25 and an authenticated Tirion CLI. The owner supplies the existing private `.data/detective/issue.json` described in Phase 3B. **Starting a new run can spend provider quota.**
+
+```sh
+npm run nightfix -- --local-demo
+# After an interruption, substitute the printed workflow UUID (not a child ID):
+npm run nightfix -- --resume <UUID>
+```
+
+The first command prints the workflow ID on stderr and a final JSON report on stdout. The second continues only an interrupted, consistent run. There is no latest-run lookup, automatic retry or force takeover. Do not start another new run to recover an interrupted one: a new UUID authorizes new work.
+
+1. Omega Core 1.5.0 runs five sequential native tools. Scout ranks one offline response, passing only eligibility and a whole-identifier match for the trusted fixture. Detective investigates `inclusiveDays` and hands off the numeric same-day case. Neither the issue text nor its number goes into workflow state, prompts, arguments or reports. Once Scout is checkpointed, recovery does not require the issue.
+2. Reproducer and Surgeon each use at most one restricted live Tirion dispatch, without probes or retries. Reproducer must observe the original assertion failure. Surgeon must preserve the test bytes, confirm red, repair only the allowed expression and pass green and three ranges. Worker limits remain 150 seconds in Tirion and 160 seconds in Omega; each restricted Node check has a 10-second limit. The workflow has a seven-minute deadline per invocation. SIGINT/SIGTERM request cancellation, not a pause; the CLI allows up to ten seconds for shutdown.
+3. Only Guardian's independent replay of the same test hash (one red assertion, expected 1 vs actual 0, then one pass, no skips) and all nine range checks can yield exit 0 and `local_verified`. **`remoteSonar: unverified` always applies.** There is no GitHub or Sonar read, publication, repository repair, PR or merge in this mode.
+
+### Private evidence and recovery limits
+
+- `.data/orchestration/<UUID>/state.json` is the authoritative checksummed, atomically replaced state. It contains the sanitized UTC timeline, child IDs and receipt hashes, runtime/schema versions, native attempt ID and synchronous checkpoint. `scout.json` is the offline selection receipt; `tools.jsonl` is Omega's native tool journal. `omega/` holds the SDK's exclusive local root lock. The other children retain their normal private Phase 3 receipt locations. `report.json` summarizes the outcome, links and verification; it is not a public export.
+- `runner.resume` uses the saved checkpoint and lineage under the same workflow UUID, with a new Omega attempt ID. Admission checks the graph, stage order, journal, receipts, links, exact regression, source and patch hashes. A validated receipt saved just before its checkpoint can supply a result without repeating a worker. Each external dispatch intent is flushed **before** the call. An unmatched claim or intent, missing or inconsistent evidence, version mismatch, competing owner or terminal run blocks resume. Preserve the directory for manual review; do not edit checkpoints, delete locks or retry uncertain side effects. Local hashes check consistency on a trusted host, not authorship or exactly-once delivery by a provider.
+- Non-diagnosis, failed verification, cancellation and review are nonzero outcomes. A hard interruption may leave only the last durable state, without a final report. Keep all `.data/` private; this workflow never writes `runs/public/` or modifies Phase 2 proof.
+- `node --test tests/orchestration.test.ts` uses temporary synthetic inputs, real Omega and Node, and intercepted Tirion commands. The recovery drill stops **only its dedicated test child** after checking the durable reproduced checkpoint and zero active workers. It resumes the same UUID with the issue removed and verifies no repeated stage or dispatch. It also exercises both receipt/checkpoint gaps, contention, tampering, uncertain dispatch and rejection. These checks do not prove live authentication or remote quality status.
+
 ## On this Mac
 
 Run `npm run setup` from this directory in a network-enabled terminal. This starts Docker Desktop, installs the locked dependencies, adds the Omega CLI and libraries, Fastify, Drizzle and Octokit on first setup, then checks the build. It installs missing GitHub CLI via Homebrew and Tirion via the official installer. Review scripts/setup.sh before running if you have existing custom installations.

@@ -6,7 +6,7 @@ import { investigate } from '../detective/investigate.ts'
 import { hash, original, patch, regression, runRegression, snapshot, source, validateFix, verifyRange } from '../omega-tirion/fixture.ts'
 import { allocate, atomic, DemoFailure, directory, ensure, uuid } from '../omega-tirion/storage.ts'
 import { TirionWorker } from '../omega-tirion/worker.ts'
-import { assess, workspace } from '../reproducer/index.ts'
+import { assess, workspace, type DispatchIntent } from '../reproducer/index.ts'
 import { loadHandoff, omegaId } from './handoff.ts'
 
 type Handoff = ReturnType<typeof loadHandoff>
@@ -49,7 +49,7 @@ function verify(parent: string, implementation: string, test: string, phase: 'be
   return { ...result, rangeChecks: phase === 'after' ? 3 : 0, durationMs: Math.round(performance.now() - start) }
 }
 
-async function repair(runId: string, { test, proposal }: Handoff, signal: AbortSignal) {
+async function repair(runId: string, { test, proposal }: Handoff, signal: AbortSignal, intent?: DispatchIntent) {
   const harness = await defineHarness({ name: 'nightfix-surgeon', sandbox: 'local' }).start()
   try {
     let dispatched = false
@@ -62,7 +62,9 @@ async function repair(runId: string, { test, proposal }: Handoff, signal: AbortS
         const before = verify(parent, original, test, 'before')
         const scratch = workspace(parent, { [source]: original, [regression]: test })
         ensure(!dispatched, 'Refusing repeat dispatch')
+        abort.throwIfAborted()
         dispatched = true
+        intent?.(runId)
         // No journal, retry callback or connectivity probe.
         const worker = new TirionWorker(runId, abort)
         let details
@@ -90,7 +92,8 @@ async function repair(runId: string, { test, proposal }: Handoff, signal: AbortS
   } finally { await harness.stop() }
 }
 
-export async function runSurgeon(dataDir: string, reproducerRunId: string, signal = new AbortController().signal) {
+export async function runSurgeon(dataDir: string, reproducerRunId: string, signal = new AbortController().signal,
+  intent?: DispatchIntent) {
   ensure(typeof reproducerRunId === 'string' && uuid.test(reproducerRunId), 'Expected an explicit Reproducer UUID')
   const dir = allocate(join(directory(dataDir), 'surgeon'))
   const start = Date.now()
@@ -99,7 +102,7 @@ export async function runSurgeon(dataDir: string, reproducerRunId: string, signa
   try {
     signal.throwIfAborted()
     const input = loadHandoff(dataDir, reproducerRunId)
-    const { fixed, before, after, processId, worker } = await repair(run.runId, input, signal)
+    const { fixed, before, after, processId, worker } = await repair(run.runId, input, signal, intent)
     signal.throwIfAborted()
     ensure(isDeepStrictEqual(loadHandoff(dataDir, reproducerRunId), input), 'Reproducer evidence changed during repair')
     const diff = patch(source, original, fixed)

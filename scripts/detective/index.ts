@@ -6,7 +6,7 @@ import { defineHarness } from '@future-agi/omega-sdk'
 import { original } from '../omega-tirion/fixture.ts'
 import { atomic, directory } from '../omega-tirion/storage.ts'
 import { newCounts, rankIssues, ScoutFailure } from '../scout/github.ts'
-import { investigate } from './investigate.ts'
+import { identifiers, investigate } from './investigate.ts'
 
 const limit = 16 * 1024
 const localId = 'local:demo' // One fixed input slot, never a GitHub issue reference.
@@ -28,10 +28,12 @@ function readIssue(dir: string) {
   } finally { closeSync(fd) }
 }
 
-type LocalCandidate = { localId: typeof localId, title: string }
+// Only a boolean can cross the offline Scout boundary. No title, body or issue identifier.
+export type LocalCandidate = { localId: typeof localId, matchesFixture: boolean }
 type Skipped = { status: 'not-diagnosed', reason: 'missing-input' | 'invalid-input' | 'no-eligible-bug' }
 
-async function selectBug(dir: string, signal: AbortSignal): Promise<LocalCandidate | Skipped> {
+export async function selectBug(dataDir: string, signal: AbortSignal): Promise<LocalCandidate | Skipped> {
+  const dir = directory(join(directory(dataDir, true), 'detective'), true)
   let page: Response
   try {
     page = readIssue(dir)
@@ -49,19 +51,19 @@ async function selectBug(dir: string, signal: AbortSignal): Promise<LocalCandida
   }
   const candidate = ranked.candidates[0]
   if (candidate?.priority !== 1) return { status: 'not-diagnosed', reason: 'no-eligible-bug' }
-  return { localId, title: candidate.title }
+  return { localId, matchesFixture: identifiers(candidate.title).has('inclusiveDays') }
 }
 
-export async function runDetective(dataDir: string) {
+export async function runDetective(dataDir: string, candidate?: LocalCandidate) {
   const dir = directory(join(directory(dataDir, true), 'detective'), true)
   const harness = await defineHarness({ name: 'nightfix-detective', sandbox: 'local' }).start()
   try {
     const detective = harness.defineAgentProcess({
       name: 'local-detective',
       async main(ctx) {
-        const selected = await selectBug(dir, ctx.signal)
+        const selected = candidate ?? await selectBug(dataDir, ctx.signal)
         if ('status' in selected) return { localId, investigation: selected }
-        return { localId: selected.localId, investigation: investigate(selected.title, original) }
+        return { localId: selected.localId, investigation: investigate(selected.matchesFixture ? 'inclusiveDays' : '', original) }
       }
     })
     const result = await detective.start()

@@ -37,12 +37,16 @@ function parameter(p: ts.ParameterDeclaration) {
       !p.initializer && !p.dotDotDotToken && !p.questionToken && !p.modifiers) return p.name.text
 }
 
+export function identifiers(title: string) {
+  return new Set(title.match(/[$_\p{ID_Continue}\u200c\u200d]+/gu))
+}
+
 // Only the trusted days.ts fixture has this contract. The source argument permits isolated test variants.
 export function investigate(title: string, text: string): Investigation {
   const unsupported = { status: 'not-diagnosed', reason: 'unsupported-source' } as const
   if (text.length > 2048) return unsupported
   const file = ts.createSourceFile(source, text, ts.ScriptTarget.ESNext)
-  const tokens = new Set(title.match(/[$_\p{ID_Continue}\u200c\u200d]+/gu))
+  const tokens = identifiers(title)
   const matches = file.statements.filter(ts.isFunctionDeclaration).filter(fn => fn.name && tokens.has(fn.name.text))
   if (!matches.length) return { status: 'not-diagnosed', reason: 'unknown-function' }
   if (matches.length !== 1) return { status: 'not-diagnosed', reason: 'ambiguous-function' }
