@@ -8,20 +8,40 @@ import { repository } from '../../scout/github.ts'
 import { drive } from '../index.ts'
 import { stages, StageStop, type Stage } from '../stages.ts'
 import { checkJournal, initial, save, type WorkflowState } from '../state.ts'
-import { stage } from './checkout.ts'
+import { checkout, diagnose, local, restorePin, stage, type Pin } from './checkout.ts'
+import { diagnostic } from './diagnostic.ts'
 import { sourceHash, testsHash } from './contract.ts'
 import { positive } from './scout.ts'
-import { current, performer, restore } from './stages.ts'
+import { current, performer, restore, scout } from './stages.ts'
 
 const graph = defineWorkflow({ id: 'nightfix-github-4b', name: 'NightFix GitHub',
   steps: stages.map(name => toolStep(name, name, { arguments: {} })) }).workflow
 
-type State = WorkflowState & { requested: number | null }
+const generalized = defineWorkflow({ id: 'nightfix-diagnostic-4c', name: 'NightFix diagnostic',
+  steps: stages.map(name => toolStep(name, name, { arguments: {} })) }).workflow
+
+type State = WorkflowState & { requested: number | null | Pin }
+export type Request = { example: string, base: string } | { issue: number }
+function versioned(value: State['requested']): value is Pin { return value !== null && typeof value === 'object' }
 export type Context = { repo: string, data: string, transport: typeof fetch }
 
-function create(dir: string, requested: number | null): State {
-  if (requested !== null) positive(requested)
+export async function prepare({ repo, transport }: Context, request: Request, signal: AbortSignal) {
+  ensure(process.version === 'v25.5.0')
+  const target = 'example' in request
+    ? local(repo, { mode: 'local', caseId: diagnostic.parse(request.example) }, request.base)
+    : await scout(repo, request.issue, transport, signal, true)
+  ensure(target, 'Untrusted or ineligible issue')
+  checkout(repo, target, root => diagnose(root, target.issue.caseId))
+  return target
+}
+
+function create(dir: string, requested: State['requested']): State {
   const state = initial(dir)
+  if (versioned(requested)) {
+    ensure(typeof requested.issue.caseId !== 'number')
+    return { ...state, versions: { ...state.versions, schema: 2, sourceHash: hash('diagnose:v2:' + sourceHash + testsHash) }, requested }
+  }
+  if (requested !== null) positive(requested)
   return { ...state, versions: { ...state.versions, sourceHash: hash(sourceHash + testsHash) }, requested }
 }
 
@@ -33,9 +53,14 @@ async function load(repo: string, dir: string, status: 'running' | 'local_verifi
   const requiredKeys = [...Object.keys(expected), 'checkpoint', 'workflowRunId']
   ensure(state.runId === basename(dir) && same(state.versions, expected.versions) && state.status === status &&
     Object.keys(state).length === requiredKeys.length && requiredKeys.every(key => Object.hasOwn(state, key)))
-  await checkJournal(dir, state, new FileOmegaDurableTaskJournalStore(join(dir, 'tools.jsonl')), graph)
+  const request = expected.requested
+  await checkJournal(dir, state, new FileOmegaDurableTaskJournalStore(join(dir, 'tools.jsonl')), versioned(request) ? generalized : graph)
   const evidence = restore(repo, dir, state.evidence)
-  if (evidence.target && state.requested !== null) ensure(evidence.target.issue.number === state.requested)
+  if (versioned(request)) {
+    ensure(same(request, restorePin(repo, request)) && (!evidence.target || same(evidence.target, request)))
+  } else if (evidence.target) {
+    ensure(typeof evidence.target.issue.caseId === 'number' && (request === null || evidence.target.issue.number === request))
+  }
   return { state: state as State, evidence }
 }
 
@@ -50,29 +75,34 @@ async function locked<T>(data: string, id: string | undefined, operation: (dir: 
 
 function report(state: State, patchHash?: string) {
   const status = state.status === 'not-diagnosed' ? 'idle' : state.status
-  return { repository, runId: state.runId, status, patchHash, completed: state.completed,
+  const mode = versioned(state.requested) ? { version: 2, mode: 'mode' in state.requested.issue ? 'local' : 'github' } : {}
+  return { repository, ...mode, runId: state.runId, status, patchHash, completed: state.completed,
     evidence: state.evidence, remoteSonar: 'unverified' }
 }
 
 export async function preview({ repo, data, transport }: Context, options: {
-  issue?: number, resume?: string, signal?: AbortSignal, started?: (id: string) => void,
+  issue?: number, request?: Request, resume?: string, signal?: AbortSignal, started?: (id: string) => void,
   afterCheckpoint?: (stage: Stage, runId: string) => Promise<void>
 } = {}) {
-  ensure(options.resume === undefined || options.issue === undefined)
+  ensure([options.resume, options.request, options.issue].filter(x => x !== undefined).length <= 1)
+  const requested = options.request ? await prepare({ repo, data, transport }, options.request, AbortSignal.timeout(90_000)) : options.issue ?? null
   return locked(data, options.resume, async dir => {
     ensure(!existsSync(join(dir, 'report.json')))
-    const s = options.resume ? (await load(repo, dir, 'running')).state : create(dir, options.issue ?? null)
+    const s = options.resume ? (await load(repo, dir, 'running')).state : create(dir, requested)
+    const workflow = versioned(s.requested) ? generalized : graph
+    if (options.resume && versioned(s.requested)) await current(repo, s.requested, transport, AbortSignal.timeout(90_000))
+    if (!options.resume && versioned(s.requested)) atomic(join(dir, 'tools.jsonl'), '')
     const store = new FileOmegaDurableTaskJournalStore(join(dir, 'tools.jsonl'))
     save(dir, s, { type: options.resume ? 'resumed' : 'started' })
     options.started?.(s.runId)
-    const deadline = AbortSignal.timeout(600_000)
+    const deadline = AbortSignal.timeout(versioned(s.requested) ? 960_000 : 600_000)
     const signal = options.signal ? AbortSignal.any([deadline, options.signal]) : deadline
     let patchHash: string | undefined
     try {
       if (s.checkpoint?.phase !== 'finished') await drive(repo, dir, s, store, signal, options.afterCheckpoint,
-        graph, restore, performer(s.requested ?? undefined, transport))
+        workflow, restore, performer(s.requested ?? undefined, transport))
       signal.throwIfAborted()
-      await checkJournal(dir, s, store, graph)
+      await checkJournal(dir, s, store, workflow)
       ensure(s.checkpoint?.phase === 'finished' && s.evidence.guardian)
       patchHash = restore(repo, dir, s.evidence).patchHash
       s.status = 'local_verified'
@@ -99,7 +129,7 @@ export async function recheck(ctx: Context, id: string) {
     const path = join(dir, 'recheck.json')
     ensure(evidence.target && !existsSync(path) && !existsSync(join(dir, 'guardian.json')) &&
       !existsSync(join(dir, 'publication.json')))
-    const signal = AbortSignal.timeout(300_000)
+    const signal = AbortSignal.timeout(420_000)
     await current(ctx.repo, evidence.target, ctx.transport, signal)
     const links = { ...state.evidence }
     const guardian = await performer(undefined, ctx.transport)(ctx.repo, dir, 'guardian', links, signal,
@@ -132,7 +162,7 @@ export async function approved<T>(ctx: Context, id: string, digest: string,
   operation: (input: Approval) => Promise<T>) {
   return locked(ctx.data, id, async dir => {
     const { target, test, edited, patchHash, tree } = await verified(ctx.repo, dir, digest)
-    ensure(target && patchHash === digest)
+    ensure(target && !('mode' in target.issue) && patchHash === digest, 'Not an approved GitHub repair')
     const rebuilt = stage(ctx.repo, target, test, edited)
     ensure(rebuilt.tree === tree && rebuilt.patchHash === digest)
     return operation({ dir, target, tree, patchHash, files: rebuilt.files, runId: id, branch: `nightfix/repair-${id}` })

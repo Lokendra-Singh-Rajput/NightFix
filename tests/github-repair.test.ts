@@ -7,6 +7,7 @@ import test from 'node:test'
 import { LocalSandbox } from '@future-agi/omega-core'
 import { parseArgs, run } from '../scripts/orchestration/github/cli.ts'
 import { anchor, boundary, excerpt, regressionText, source } from '../scripts/orchestration/github/contract.ts'
+import { reviewedBase } from '../scripts/orchestration/github/diagnostic.ts'
 import { publish, remote } from '../scripts/orchestration/github/publish.ts'
 import { api } from '../scripts/orchestration/github/scout.ts'
 import { preview } from '../scripts/orchestration/github/workflow.ts'
@@ -33,7 +34,7 @@ function fixture(t: test.TestContext, failure = '') {
     writeFileSync(join(repo, path), text(path))
   }
   // Keep these synthetic tests repeatable even after an actual accepted boundary repair.
-  const original = text(source).replace(boundary('401'), '401')
+  const original = reviewedBase(text(source))
   writeFileSync(join(repo, source), original)
   writeFileSync(join(repo, 'package.json'), JSON.stringify({ type: 'module', scripts: JSON.parse(text('package.json')).scripts }))
   writeFileSync(join(repo, 'index.html'), '<main>synthetic</main>')

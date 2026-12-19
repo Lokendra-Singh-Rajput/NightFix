@@ -92,7 +92,9 @@ function validateTimeline(s: WorkflowState) {
   ensure(count === s.completed.length || count === s.completed.length + 1)
   for (const stage of stages.slice(0, count)) {
     const childId = s.evidence[stage]!.runId
-    if (stage === 'reproducer' || stage === 'surgeon') expected.push({ type: 'dispatch', stage, childId })
+    if (stage === 'reproducer' || stage === 'surgeon' || (s.versions.schema === 2 && stage === 'detective')) {
+      expected.push({ type: 'dispatch', stage, childId })
+    }
     expected.push({ type: 'verified', stage, childId })
     if (s.completed.includes(stage)) expected.push({ type: 'completed', stage, childId })
   }

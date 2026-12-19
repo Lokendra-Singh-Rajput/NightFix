@@ -4,13 +4,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { isDeepStrictEqual as same } from 'node:util'
 import { ensure, hash, read } from '../../omega-tirion/storage.ts'
-import { anchor, checks, contract, regressionText, source, validateBase, validateEdit } from './contract.ts'
-import { sha, type Issue } from './scout.ts'
+import { anchor, checks, contract, source, validateBase, validateEdit, validateTest, type CaseId } from './contract.ts'
+import { positive, sha, type Selection } from './scout.ts'
 
-export type Pin = { issue: Issue, base: string, tree: string, blob: string, testsBlob: string }
+export type Pin = { issue: Selection, base: string, tree: string, blob: string, testsBlob: string }
 
-function command(cwd: string, program: string, args: string[], extra = {}, status = 0) {
-  const result = spawnSync(program, args, { cwd, encoding: 'utf8', timeout: 120_000, killSignal: 'SIGKILL',
+function command(cwd: string, program: string, args: string[], extra = {}, status = 0, timeout = 120_000) {
+  const result = spawnSync(program, args, { cwd, encoding: 'utf8', timeout, killSignal: 'SIGKILL',
     maxBuffer: 4 * 1024 * 1024, env: { PATH: process.env.PATH, HOME: cwd, TMPDIR: realpathSync(tmpdir()), npm_config_offline: 'true',
       GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_NO_LAZY_FETCH: '1',
       GIT_NO_REPLACE_OBJECTS: '1', GIT_TERMINAL_PROMPT: '0', ...extra } })
@@ -18,7 +18,28 @@ function command(cwd: string, program: string, args: string[], extra = {}, statu
   return result.stdout
 }
 
-export function pin(repo: string, issue: Issue, base: string, tree: string): Pin {
+export function local(repo: string, issue: Selection, base: string) {
+  sha(base)
+  const git = (...args: string[]) => command(repo, 'git', ['--no-optional-locks', ...args]).trim()
+  ensure(git('rev-parse', 'HEAD') === base && !git('status', '--porcelain', '--untracked-files=normal'), 'Stale or dirty local checkout')
+  return pin(repo, issue, base, git('rev-parse', `${base}^{tree}`))
+}
+
+export function restorePin(repo: string, p: Pin) {
+  const { issue, base, tree } = p
+  const { caseId } = issue
+  contract(caseId)
+  if ('mode' in issue) {
+    ensure(typeof caseId !== 'number')
+    return pin(repo, { mode: 'local', caseId }, base, tree)
+  }
+  const { number, updated } = issue
+  positive(number)
+  ensure(typeof updated === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(updated))
+  return pin(repo, { number, updated, caseId }, base, tree)
+}
+
+export function pin(repo: string, issue: Selection, base: string, tree: string): Pin {
   sha(base)
   sha(tree)
   const git = (...args: string[]) => command(repo, 'git', args).trim()
@@ -63,14 +84,14 @@ export function checkout<T>(repo: string, p: Pin, action: (root: string, origina
 }
 
 function node(root: string, args: string[], status = 0) {
-  return command(root, process.execPath, args, {}, status)
+  return command(root, process.execPath, args, {}, status, 20_000)
 }
 
-export function diagnose(root: string, id: number) {
+export function diagnose(root: string, id: CaseId) {
   const { input, actual } = contract(id)
   const result = node(root, ['--input-type=module', '-e',
     `import { diagnose } from './${source}'; console.log(JSON.stringify(diagnose(${JSON.stringify(input)})))`])
-  ensure(result === JSON.stringify(actual) + '\n')
+  ensure(result === JSON.stringify(actual) + '\n', 'Already correct or unexpected classification')
 }
 
 function totals(tap: string, failures: number) {
@@ -85,9 +106,9 @@ function totals(tap: string, failures: number) {
   return tests
 }
 
-export function regression(root: string, id: number, test: string, red: boolean) {
+export function regression(root: string, id: CaseId, test: string, red: boolean) {
   const { regression, expected, actual } = contract(id)
-  ensure(test === regressionText(id))
+  validateTest(id, test)
   const path = join(root, regression)
   if (!existsSync(path)) writeFileSync(path, test, { flag: 'wx' })
   ensure(read(path) === test)
@@ -103,7 +124,7 @@ export function regression(root: string, id: number, test: string, red: boolean)
   }
 }
 
-export function repair(root: string, original: string, id: number, test: string, edit: string) {
+export function repair(root: string, original: string, id: CaseId, test: string, edit: string) {
   const fixed = validateEdit(original, edit, id)
   writeFileSync(join(root, source), fixed)
   regression(root, id, test, false)
@@ -118,7 +139,7 @@ export function stage(repo: string, p: Pin, test: string, edit: string, verify =
   return checkout(repo, p, (root, original, git) => {
     const id = p.issue.caseId
     const { regression: path } = contract(id)
-    ensure(test === regressionText(id))
+    validateTest(id, test)
     const fixed = validateEdit(original, edit, id)
     let tests = 0
     if (verify) {
@@ -128,7 +149,7 @@ export function stage(repo: string, p: Pin, test: string, edit: string, verify =
       ensure(scripts.test === 'node --test tests/*.test.ts' && scripts.build === 'tsc --noEmit && vite build')
       const suite = readdirSync(join(root, 'tests')).filter(name => name.endsWith('.test.ts')).map(name => `tests/${name}`)
       ensure(suite.includes(anchor) && suite.includes(path))
-      const tap = node(root, ['--test', '--test-reporter=tap', ...suite])
+      const tap = command(root, process.execPath, ['--test', '--test-reporter=tap', ...suite], {}, 0, 240_000)
       tests = totals(tap, 0)
       ensure(tests >= suite.length && /^ok \d+ - diagnostic boundary$/m.test(tap))
       command(root, 'npm', ['run', 'build'], { npm_config_logs_max: '0', npm_config_update_notifier: 'false', npm_config_cache: join(root, '.git/npm') })
@@ -138,6 +159,7 @@ export function stage(repo: string, p: Pin, test: string, edit: string, verify =
     }
     ensure(read(join(root, source)) === fixed && read(join(root, path)) === test)
     git('add', '--', source, path)
+    git('diff', '--cached', '--check', p.tree)
     ensure(!git('diff', '--name-only'), 'Tracked files changed')
     const extra = git('ls-files', '--others', '--exclude-standard', '--exclude=node_modules')
     ensure(!extra, 'Unexpected project files')

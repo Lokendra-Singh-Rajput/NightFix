@@ -1,8 +1,9 @@
 import { isDeepStrictEqual as same } from 'node:util'
 import { get } from '../../guardian/pr.ts'
-import { ensure } from '../../omega-tirion/storage.ts'
+import { DemoFailure, ensure } from '../../omega-tirion/storage.ts'
 import { newCounts, rankIssues, repository } from '../../scout/github.ts'
-import { parseContract } from './contract.ts'
+import { parseContract, type CaseId } from './contract.ts'
+import { diagnostic, type Example } from './diagnostic.ts'
 
 export const api = `https://api.github.com/repos/${repository}`
 export function sha(value: unknown): asserts value is string {
@@ -15,7 +16,17 @@ export function object(value: unknown): asserts value is Record<string, unknown>
   ensure(value && typeof value === 'object' && !Array.isArray(value))
 }
 
-function eligible(item: unknown) {
+function versioned(body: unknown) {
+  ensure(typeof body === 'string' && Buffer.byteLength(body) <= 256, 'Invalid versioned issue')
+  let parsed
+  try { parsed = JSON.parse(body) } catch { throw new DemoFailure('Invalid versioned issue') }
+  const id = diagnostic.parse(parsed?.input)
+  const { input, expected } = diagnostic.resolve(id)
+  ensure(body.trim() === JSON.stringify({ version: 2, function: 'diagnose', input, expected }), 'Unsupported contract or incorrect expectation')
+  return id
+}
+
+function eligible(item: unknown, v2 = false) {
   object(item)
   positive(item.number)
   ensure(item.repository_url === api && ['open', 'closed'].includes(String(item.state)) && Array.isArray(item.labels))
@@ -26,20 +37,22 @@ function eligible(item: unknown) {
     return label.name
   })
   if (!labels.includes('bug') || !labels.includes('nightfix:repair')) return
-  const caseId = parseContract(item.body)
-  if (caseId < 0) return
+  const caseId = v2 ? versioned(item.body) : parseContract(item.body)
+  if (typeof caseId === 'number' && caseId < 0) return
   ensure(typeof item.updated_at === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(item.updated_at))
   return { number: item.number, updated: item.updated_at, caseId }
 }
-export type Issue = NonNullable<ReturnType<typeof eligible>>
+export type Issue = { number: number, updated: string, caseId: CaseId }
+export type Selection = Issue | { mode: 'local', caseId: Example, number?: never }
 
-export async function select(issue: number | undefined, transport: typeof fetch, signal: AbortSignal) {
+export async function select(issue: number | undefined, transport: typeof fetch, signal: AbortSignal, v2 = false) {
   if (issue !== undefined) {
     positive(issue)
     const item = await get(`${api}/issues/${issue}`, transport, signal)
     ensure(item.number === issue)
-    return eligible(item)
+    return eligible(item, v2)
   }
+  ensure(!v2)
   const allowed = new Map<number, Issue>()
   const counts = newCounts()
   const { candidates, partial } = await rankIssues('open', counts, signal, transport, item => {

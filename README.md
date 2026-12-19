@@ -232,6 +232,59 @@ The trusted publisher alone uses existing `gh` authentication for github.com (no
 
 Offline tests (`node --test tests/github-repair.test.ts`, `npm run check`) use temporary Git trees, mocked transports and intercepted Tirion commands. **Live acceptance still required:** validate public selection and owner opt-in; run a quota-approved real preview; inspect the diff and hashes; obtain explicit publication authorization; exercise draft creation and reconciliation; wait for current checks and Sonar and run `verify` for that repair. Offline checks don't prove authentication, quota, permissions or remote quality.
 
+## Phase 4C: supervised diagnostic repair (v2)
+
+Phase 4B commands and its six exact cases keep their original meaning. This is a separate, explicit contract for **false positives in the tracked `diagnose` classifier**. It neither seeds a bug nor changes that function in this checkout. A repair is a separate proposed diff. No general-purpose issue-to-code mode or unattended shift is enabled.
+
+### Owner: one authenticated local preview
+
+Use a trusted, **clean Git checkout containing Phase 4C**, with the locked dependencies installed, Node 25.5.0 and Tirion already signed in for disposable workspaces. Uncommitted workflow edits, a moving HEAD, an unsupported source fingerprint or a previously satisfied example will block the run. From the repository root:
+
+```sh
+export PATH="/opt/homebrew/bin:$PATH"
+node -v                         # must be v25.5.0
+BASE=$(git rev-parse HEAD)
+npm run repair -- scan --example 'corporate limit' --base "$BASE"
+npm run repair -- preview --example 'corporate limit' --base "$BASE"
+```
+
+`scan` validates the pin and observes the failure with Node, without model calls. Only run `preview` if that scan returns `eligible` and you authorize provider quota. This is **one live preview**, up to three separate supervised Tirion dispatches. It needs no issue number, GitHub authentication, new key or GitHub access. Copy the printed UUID, not a latest-run guess:
+
+```sh
+ID='<printed UUID>'
+D=".data/github-repair/$ID"
+cat "$D/report.json" "$D/scout.json" "$D/detective.json" "$D/reproducer.json" "$D/surgeon.json" "$D/guardian.json"
+cat "$D/regression.test.ts" "$D/repair.diff"
+shasum -a 256 "$D/regression.test.ts" "$D/diagnose.ts" "$D/repair.diff"
+```
+
+Compare with `testHash`, `editHash` and `patchHash` in Guardian. A review can lack later artifacts; inspect the last completed stage and `worker-failure.json` if present. `local_verified` is neither a remote check nor approval. A local example has a local origin with no issue number. **Even with its exact hash, `publish` and `verify` reject it before credential lookup or remote access.**
+
+### GitHub v2: explicit issue selection
+
+Same fixed public repository and `main` pin as 4B. Require an open non-PR authored by `OWNER` with both exact `bug` and `nightfix:repair` labels. The entire body is canonical JSON in this key order (at most 256 UTF-8 bytes, surrounding whitespace allowed):
+
+```json
+{"version":2,"function":"diagnose","input":"corporate limit","expected":"Tirion did not return a successful model result"}
+```
+
+```sh
+npm run repair -- scan --issue <positive-decimal-number> --v2
+npm run repair -- preview --issue <positive-decimal-number> --v2
+```
+
+No implicit v2 queue selection. `expected` must agree with the reviewed oracle; it cannot select the verdict. GitHub preview reads public data only. The base tree must already be available locally. Recheck issue identity, revision, labels, base, tree and blobs before delegation and verification. Only an explicitly approved **GitHub** repair may proceed through the unchanged separate hash-bound `publish` and `verify` commands above. Open draft, exact head, successful GitHub checks and current Sonar `OK` remain mandatory. Nothing here creates an issue, merges a change or grants approval.
+
+### Scope and evidence
+
+- Input: at most 64 ASCII characters, alphanumeric tokens with single space, dot, underscore, hyphen or colon separators. One occurrence only. Numeric `401`, `403` or `429` must touch additional digits. `rate limit` (space, dot, underscore or hyphen) or `quota exceeded` (space) must touch additional letters or digits. Mixed case is preserved. Affixes total at most ten characters; up to four surrounding words come from the fixed diagnostic context vocabulary in `scripts/orchestration/github/diagnostic.ts`. Examples: `job-94031`, `REPORT moderate_limit now`, `rate-limitless`. Paths, arbitrary prose, multi-signal cases and wrong expectations are not supported. Genuine codes, `rate limit`, `rate limits`, `rate limited`, `rate limiting` and already-repaired boundaries are not repair requests.
+- The typed `TargetAdapter` owns normalization, source/anchor fingerprints, excerpt, oracle, tasks, edit and regression validators and controls. The initial adapter admits the original module and reviewed guards, including the #10 401 boundary. Adding another target requires reviewed code, pins, controls and tests, not a path or program from an issue.
+- Omega checks out the pinned Git tree in isolation. Detective sees only the classifier excerpt, trusted task and validated observation and proposes an alternative and cause ID. Reproducer writes a one-assertion Node regression; the TypeScript AST, imports, literals and tokens must match the permitted shape before execution. Surgeon chooses and writes a single small regex edit. Only fixed-width digit or ASCII alphanumeric guards around the implicated alternative are allowed, with one bounded literal suffix group for rate-limit inflections. No prewritten patch, fallback edit, test rewrite or arbitrary generated program is accepted.
+- Guardian repeats exact assertion red and byte-identical green, exercises unseen embeddings, HTTP/provider positives and unaffected classes, runs the full Node suite and build, then checks the two-file Git diff, index, tree and hashes. Trusted project code and installed dependencies are required; this is not OS isolation for untrusted repositories. Worker prompts and CLI transcripts are not evidence. Private receipts record role, attempt, duration, status, verified content hashes and parent links. Keep this directory private; checksums are consistency checks, not signatures.
+- New UUIDs use schema 2 and a distinct Omega graph, never an upgrade of 4B state. Use `npm run repair -- resume --run-id <UUID>` only after interruption. A saved intent without a verified outcome blocks redispatch. Only failed Guardian after four verified stages allows `npm run repair -- recheck --run-id <UUID>` without new workers. Preserve the original review and journal. Worker limits are 150 seconds plus ten seconds supervisor overhead per role; v2 preview has a 16-minute workflow deadline and bounded subprocesses. No automatic retry.
+
+**Offline evidence only:** `node --test tests/generalized-repair.test.ts` and `npm run check` use temporary Git repositories, real Omega and Node, mocked HTTP and intercepted Tirion responses. They do not prove live model behavior, authentication, publication or remote gates. **Tool attribution:** Tirion is the primary coding tool. ChatGPT/Codex assisted with planning, review, verification and some fixes.
+
 ## On this Mac
 
 Run `npm run setup` from this directory in a network-enabled terminal. This starts Docker Desktop, installs the locked dependencies, adds the Omega CLI and libraries, Fastify, Drizzle and Octokit on first setup, then checks the build. It installs missing GitHub CLI via Homebrew and Tirion via the official installer. Review scripts/setup.sh before running if you have existing custom installations.

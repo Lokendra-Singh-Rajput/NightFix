@@ -1,10 +1,8 @@
 import { ensure, hash } from '../../omega-tirion/storage.ts'
 
-export const source = 'scripts/omega-tirion/worker.ts'
-export const anchor = 'tests/omega-tirion.test.ts'
-export const sourceHash = 'ccda94ba054c4d397be0ed6b2c8056bc6bcbfe211c09c57371f131e959ff2c9e'
-export const testsHash = '70284b798015dc668104ea107f0797b3a09ed79380f8ef0fd081066685ed4a11'
-const expected = 'Tirion did not return a successful model result'
+import { diagnostic, excerpt, fallback as expected, reviewedBase, testsHash, type Example } from './diagnostic.ts'
+export { anchor, excerpt, source, sourceHash, testsHash } from './diagnostic.ts'
+export type CaseId = number | Example
 const classifications = [
   ['401', 'Tirion provider rejected authentication'],
   ['403', 'Tirion provider refused access (403)'],
@@ -20,7 +18,10 @@ export function parseContract(body: unknown) {
   return cases.findIndex(({ input, expected }) => body.trim() === JSON.stringify({ function: 'diagnose', input, expected }))
 }
 
-export function contract(id: number) {
+export function contract(id: number): typeof cases[number]
+export function contract(id: CaseId): ReturnType<typeof diagnostic.resolve>
+export function contract(id: CaseId) {
+  if (typeof id !== 'number') return diagnostic.resolve(id)
   ensure(Number.isInteger(id) && cases[id])
   return cases[id]
 }
@@ -37,31 +38,30 @@ test('diagnostic boundary', () => {
 `
 }
 
-export function excerpt(text: string) {
-  const part = text.match(/^export function diagnose\(text: string\) \{\n[^}]+\}\n/m)?.[0]
-  ensure(part && part.length < 2048)
-  return part
+export function validateTest(id: CaseId, test: string) {
+  if (typeof id === 'number') ensure(test === regressionText(id))
+  else diagnostic.validateTest(id, test)
 }
 
 export function boundary(code: string) { return `(?<!\\d)${code}(?!\\d)` }
 
-// Admit the reviewed module and previous single-code boundary repairs, nothing else.
-export function validateBase(text: string, tests: string, id: number) {
-  let normalized = text
-  for (const [code] of classifications) normalized = normalized.replace(`/${boundary(code)}|`, `/${code}|`)
-  ensure(hash(normalized) === sourceHash && hash(tests) === testsHash)
-  ensure(excerpt(text).includes(`/${contract(id).code}|`))
+export function validateBase(text: string, tests: string, id: CaseId) {
+  if (typeof id !== 'number') return diagnostic.validateBase(text, tests, id)
+  reviewedBase(text)
+  ensure(hash(tests) === testsHash && excerpt(text).includes(`/${cases[id].code}|`))
 }
 
-export function validateEdit(original: string, edited: string, id: number) {
-  const { code } = contract(id)
+export function validateEdit(original: string, edited: string, id: CaseId) {
+  if (typeof id !== 'number') return diagnostic.validateEdit(original, edited, id)
+  const { code } = cases[id]
   const before = excerpt(original)
   ensure(edited !== before && edited === before.replace(`/${code}|`, `/${boundary(code)}|`))
   return original.replace(before, () => edited)
 }
 
-export function checks(id: number) {
-  const { code, actual } = contract(id)
+export function checks(id: CaseId) {
+  if (typeof id !== 'number') return diagnostic.controls(id)
+  const { code, actual } = cases[id]
   return [
     ...[code, `HTTP ${code}`, `[${code}]`, `status=${code}:`].map(input => [input, actual]),
     ...[`0${code}`, `${code}9`, `9${code}2`, 'unknown'].map(input => [input, expected]),
