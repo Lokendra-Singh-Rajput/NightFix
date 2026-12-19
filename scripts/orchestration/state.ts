@@ -142,6 +142,7 @@ export function reopen(dir: string): State {
   ensure(checksum === hash(JSON.stringify(state)) && raw === JSON.stringify({ ...state, checksum }) + '\n')
   ensure(state.runId === basename(dir) && same(state.versions, versions) && state.status === 'running' &&
     !state.stoppedChild && !lstatSync(join(dir, 'report.json'), { throwIfNoEntry: false }))
-  ensure(same(Object.keys(state).sort(), [...Object.keys(initial(dir)), 'checkpoint', 'workflowRunId'].sort()))
+  const requiredKeys = [...Object.keys(initial(dir)), 'checkpoint', 'workflowRunId']
+  ensure(Object.keys(state).length === requiredKeys.length && requiredKeys.every(key => Object.hasOwn(state, key)))
   return state as State
 }
