@@ -53,7 +53,7 @@ async function json(response: Response) {
   } catch { throw new Blocked('malformed') }
 }
 
-async function get(url: string, transport: typeof fetch, signal: AbortSignal) {
+export async function get(url: string, transport: typeof fetch, signal: AbortSignal) {
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(10_000)])
   try {
     const response = await transport(url, { method: 'GET', credentials: 'omit', redirect: 'error', cache: 'no-store',
@@ -127,15 +127,21 @@ function gate(data: Record<string, unknown>, pr: number, expected: ReturnType<ty
   return quality
 }
 
-export async function checkPr(pr: number, transport: typeof fetch = fetch) {
+export async function checkPr(pr: number, transport: typeof fetch = fetch,
+  validateRepair?: (data: Record<string, unknown>) => void) {
   requireData(Number.isSafeInteger(pr) && pr > 0)
   const target = { scope: 'published_pr_head', repository, project, pr }
   try {
     return await guardianProcess(async (_root, _processId, signal) => {
       const url = `https://api.github.com/repos/${repository}/pulls/${pr}`
-      const first = head(await get(url, transport, signal), pr)
+      async function current() {
+        const data = await get(url, transport, signal)
+        validateRepair?.(data)
+        return head(data, pr)
+      }
+      const first = await current()
       const analysis = await get(sonar, transport, signal)
-      const last = head(await get(url, transport, signal), pr)
+      const last = await current()
       requireData(isDeepStrictEqual(first, last), 'head_changed')
       const qualityGateStatus = gate(analysis, pr, first)
       const result = { ...target, headSha: first.sha, qualityGateStatus }

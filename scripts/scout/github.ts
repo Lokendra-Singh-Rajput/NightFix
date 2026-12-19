@@ -77,7 +77,8 @@ export async function scan(scope: Scope, counts: Counts, signal: AbortSignal, tr
 }
 
 // Local inputs share the entire Scout pipeline but must never acquire GitHub links.
-export async function rankIssues(scope: Scope, counts: Counts, signal: AbortSignal, transport: typeof fetch) {
+export async function rankIssues(scope: Scope, counts: Counts, signal: AbortSignal, transport: typeof fetch,
+  observe?: (item: unknown) => void) {
   const quiet = { debug() {}, info() {}, warn() {}, error() {} }
   const github = new Octokit({
     retry: { enabled: false }, throttle: { enabled: false }, log: quiet,
@@ -95,6 +96,7 @@ export async function rankIssues(scope: Scope, counts: Counts, signal: AbortSign
     const { data, headers, status } = response
     valid(status === 200 && Array.isArray(data) && data.length <= perPage)
     const batch = data.map(parseItem)
+    if (observe) data.forEach(observe)
     counts.pages++
     counts.fetched += batch.length
     for (const item of batch) {
