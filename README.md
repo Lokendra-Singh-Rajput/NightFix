@@ -126,6 +126,36 @@ An in-memory Omega SDK agent runs the restricted Node verifier on a fresh copy t
 
 Tirion is the primary coding tool for Phase 3D. `npm run check` uses synthetic inputs, the real local Omega and Node verification paths, and an intercepted worker command. It makes no API or model calls and does not establish live authentication.
 
+## Phase 3E: read-only Guardian
+
+Guardian has **two separate checks**. Neither edits a repository, opens an issue, dispatches a coding worker, requests a model, or has a merge action. Both use a real in-memory Omega SDK agent process. Run from the checkout with Node 25.5.0 and the locked dependencies.
+
+### Offline replay
+
+```sh
+npm run guardian -- --local-demo --run-id <Surgeon-UUID>
+```
+
+Replace the placeholder with the explicit UUID of a successful Phase 3D run. There is no latest-run fallback. Guardian reads only the selected Surgeon artifacts and the Reproducer receipt and regression they link to, never the issue. It checks regular files and bounds, exact file sets and receipt schemas, IDs, chronology, worker and test results, hashes, the pinned source and numeric case, and a byte-exact regenerated patch. Only the constrained regression and a validated arithmetic return-expression change are eligible for replay. Stored paths are never executed.
+
+The agent copies inspected bytes into two fresh isolated workspaces. The restricted Node runner must independently reproduce one assertion failure (expected 1, actual 0, exit 1) and one pass (exit 0) with the **same test**, no skips. Three original ranges and six additional zero, negative and cross-zero cases must pass. Guardian checks both workspaces and revalidates the saved inputs before reporting. Exit 0 and `local_verified` mean **only this local fixture passed**. Exit 1 means rejection or inability to verify. A new private `.data/guardian/<UUID>/receipt.json` records IDs, times and a typed rejection reason or verified hashes and independent counts. No raw test, source, transcript or host path is saved. Keep `.data/` private. Hashes check consistency on a trusted host, not authorship against a writer able to replace all evidence.
+
+### Published pull request only
+
+```sh
+npm run guardian:pr -- --pr <positive-number>
+```
+
+This command does not read local evidence. It uses anonymous HTTPS GET only, without redirects or retries, with a 10-second deadline per request and a 1 MiB response bound. It reads the open `Lokendra-Singh-Rajput/NightFix` PR from `api.github.com`, queries [SonarQube Cloud's project PR list](https://api-docs.sonarsource.com/content/cloud/v1/openapi/apiproject_pull_requests/api_project_pull_requests_list) on `sonarcloud.io` scoped to `Lokendra-Singh-Rajput_NightFix`, then reads the GitHub head again. Both head SHAs and source/target branches must agree. The unique Sonar PR key, branch, base and full `commit.sha` must match; conflicting project metadata, partial results and unknown gates cannot pass.
+
+| Exit | Status | Meaning |
+| --- | --- | --- |
+| 0 | `gate_ok` | `status.qualityGateStatus` is `OK` at the observed published head. |
+| 1 | `gate_failed` | An exact current analysis reports `ERROR`. |
+| 2 | `pending` / `blocked` | Missing, pending or stale analysis, inconsistent identity, changed head, partial data, malformed result, rate limit, timeout, unavailable service or invalid arguments. |
+
+This is a point-in-time observation, **not** a check of unpublished changes, a merge decision or a guarantee the head will stay fixed. Anonymous API access and the expected response fields must be available. `npm run check` uses synthetic local evidence and injected HTTP responses, not live PR reads. Tirion is the primary coding tool for Phase 3E; Omega orchestrates verification, Node runs the inspected fixture, and the PR command uses native Fetch. No credentials or private data are sent to either service.
+
 ## On this Mac
 
 Run `npm run setup` from this directory in a network-enabled terminal. This starts Docker Desktop, installs the locked dependencies, adds the Omega CLI and libraries, Fastify, Drizzle and Octokit on first setup, then checks the build. It installs missing GitHub CLI via Homebrew and Tirion via the official installer. Review scripts/setup.sh before running if you have existing custom installations.

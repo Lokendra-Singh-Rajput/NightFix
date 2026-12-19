@@ -133,6 +133,20 @@ export function runRegression(root: string) {
     skipped: count('skipped'), outcome: passed ? 'pass' : failed ? 'assertion: expected 1, actual 0' : 'invalid' }
 }
 
+export function verifyGuardianBoundaries(root: string) {
+  const result = node(root, ['--input-type=module', '--eval', `
+    import { inclusiveDays } from './days.ts'
+    import assert from 'node:assert/strict'
+    assert.equal(inclusiveDays(0, 0), 1)
+    assert.equal(inclusiveDays(-5, -5), 1)
+    assert.equal(inclusiveDays(-4, -2), 3)
+    assert.equal(inclusiveDays(-1, 0), 2)
+    assert.equal(inclusiveDays(0, 3), 4)
+    assert.equal(inclusiveDays(-3, 2), 6)
+  `])
+  ensure(result.status === 0, 'Guardian boundary checks failed')
+}
+
 export function verifyRange(root: string) {
   // Reject constant answers and off-by-one changes that only satisfy the generated example.
   const result = node(root, ['--input-type=module', '--eval', `

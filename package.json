@@ -8,6 +8,8 @@
     "detective": "node scripts/detective/index.ts",
     "reproduce": "node scripts/reproducer/index.ts",
     "surgeon": "node scripts/surgeon/index.ts",
+    "guardian": "node scripts/guardian/index.ts",
+    "guardian:pr": "node scripts/guardian/pr.ts",
     "demo:omega-tirion": "node scripts/omega-tirion/demo.ts",
     "demo:recovery": "node scripts/omega-tirion/recovery.ts",
     "runs:list": "node scripts/omega-tirion/cli.ts list",

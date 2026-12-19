@@ -10,7 +10,7 @@ export function omegaId(value: unknown, prefix: 'agent_process_' | 'subagent_ses
   return typeof value === 'string' && value.startsWith(prefix) && uuid.test(value.slice(prefix.length))
 }
 
-function timestamp(value: unknown) {
+export function timestamp(value: unknown) {
   return typeof value === 'string' && value.length === 24 && Number.isFinite(Date.parse(value)) &&
     new Date(value).toISOString() === value
 }
@@ -39,5 +39,5 @@ export function loadHandoff(dataDir: string, runId: string) {
     sourceHash: hash(original), proposal, testHash, status: 'reproduced', orchestratorExitCode: 0,
     testExitCode: 1, tests: 1, passed: 0, failed: 1, skipped: 0, outcome: 'assertion: expected 1, actual 0'
   }), 'Unverified or unsupported Reproducer handoff')
-  return { test, proposal, testHash, receiptHash: hash(raw) }
+  return { test, proposal, testHash, receiptHash: hash(raw), finishedAt, detectiveRunId, processId, sessionId }
 }
