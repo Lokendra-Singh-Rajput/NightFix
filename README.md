@@ -92,6 +92,24 @@ An in-memory Omega SDK agent runs Scout's filtering and ranking with a local res
 
 Detective inspects the trusted `days.ts` fixture in memory using the TypeScript AST. It supports one exported two-number function returning simple integer addition/subtraction. It compares static arithmetic with independent enumeration of equal, adjacent and wider inclusive ranges. Source locations and observed values are separate from the likely cause and proposed regression case. Detective reports no diagnosis if the match is missing or ambiguous, the syntax is unsupported, the checks pass or the failure pattern differs. These probes are not a general proof or runtime reproduction. Detective does not execute the source, generate tests or fixes, or modify the fixture. `npm run check` uses synthetic inputs only.
 
+## Phase 3C: Reproducer (local demo only)
+
+From an authenticated terminal with the Phase 1 prerequisites and the private Phase 3B input in place, run:
+
+```sh
+npm run reproduce -- --local-demo
+```
+
+This is a **live Tirion request** using the existing sign-in and provider quota. No new key is needed. The command calls Detective and its offline Scout ranking locally, not GitHub. Before dispatch it checks for a likely cause on the pinned original `days.ts`, the `inclusiveDays` identity and contract, and an observed counterexample with equal positive single-digit endpoints, expected 1 and predicted actual 0. Missing, unsupported and stale cases stop before model use.
+
+An Omega SDK agent process uses the existing Core supervisor and headless worker for **one test-only dispatch**, without a connectivity probe or retry. The task uses fixed instructions and trusted identifiers plus the validated numbers, never issue fields, paths from input or the investigation report. The temporary workspace starts with only the original sample. Phase 1's file tools, workspace permissions, fail-on-ask behavior and 150-second edit timeout (plus 10 seconds of supervisor headroom) apply.
+
+The supervisor checks the files, imports, single test and exact assertion before copying the validated bytes into a fresh workspace for the independent Node runner. `status: reproduced` means **Node exited 1** with exactly one failed assertion and the predicted expected/actual values; **the orchestrator exits 0**. A different case, extra file, link, source change, skipped test, setup error, unexpected pass or worker failure is not a reproduction and exits nonzero. Execution stops at the verified failure. There is no fix or publication step.
+
+A successful handoff is `.data/reproducer/<UUID>/days.test.ts` and `receipt.json`. The private receipt records the run and Detective IDs, Omega process and worker session IDs, UTC times, source/test SHA-256 hashes, numeric case, test counts and both exit codes. Rejected attempts can leave a failure receipt, not a verified handoff. Detective still writes its own private summary. Keep the input and evidence local: `.data/` is Git-ignored, denied by Vite and separate from `runs/public/` and the recovery commands.
+
+`npm run check` uses synthetic inputs and intercepts the worker command before spawning Tirion. It exercises the real local SDK, supervisor and Node verifier without proving live authentication or model output. Tirion is the primary coding tool for Phase 3C.
+
 ## On this Mac
 
 Run `npm run setup` from this directory in a network-enabled terminal. This starts Docker Desktop, installs the locked dependencies, adds the Omega CLI and libraries, Fastify, Drizzle and Octokit on first setup, then checks the build. It installs missing GitHub CLI via Homebrew and Tirion via the official installer. Review scripts/setup.sh before running if you have existing custom installations.

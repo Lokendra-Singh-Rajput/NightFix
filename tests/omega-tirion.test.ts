@@ -46,6 +46,14 @@ test('untrusted code and free text are rejected before execution or diff export'
   assert.match(patch(source, 'a\n', 'b\n'), /@@ -1,1 \+1,1 @@\n-a\n\+b\n$/)
 })
 
+test('regression accepts optional semicolons but rejects extra trailing statements', () => {
+  const end = (suffix: string) => testCode.replace('1) })', '1)' + suffix)
+  validateTest(end(' \n ; \n } );'))
+  validateTest(end(' \n } )'))
+  assert.throws(() => validateTest(end(';; })')))
+  assert.throws(() => validateTest(end(' '.repeat(1500) + 'extra() })')))
+})
+
 test('patch counts empty files as zero lines without a newline marker', () => {
   assert.equal(patch(source, '', ''), '--- /dev/null\n+++ b/days.ts\n@@ -0,0 +1,0 @@\n')
   assert.equal(patch(source, '', 'a\n'), '--- /dev/null\n+++ b/days.ts\n@@ -0,0 +1,1 @@\n+a\n')
