@@ -79,7 +79,8 @@ async function delegate(dir: string, runId: string, signal: AbortSignal, origina
     completed = workerDetails(result)
     signal.throwIfAborted()
     const artifact = role === 'detective' ? 'cause.json' : 'regression.test.ts'
-    ensure(same(readdirSync(directory(root)).sort(), [artifact, 'diagnose.ts'].sort()))
+    const files = readdirSync(directory(root))
+    ensure(files.length === 2 && files.includes(artifact) && files.includes('diagnose.ts'))
     const source = read(join(root, 'diagnose.ts'), 2048)
     const response = read(join(root, artifact), 512)
     if (role !== 'surgeon') ensure(source === part)

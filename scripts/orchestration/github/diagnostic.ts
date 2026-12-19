@@ -48,7 +48,10 @@ function parse(input: unknown): Example {
   const rule = (match.startsWith('rate') ? 'rate-limit' : match.startsWith('quota') ? 'quota-exceeded' : match) as Rule
   const numeric = rule === atoms[rule]
   const left = value.slice(0, index), right = value.slice(index + match.length)
-  const before = left.match(numeric ? /\d+$/ : /[a-z0-9]+$/)?.[0] ?? ''
+  const affix = numeric ? /\d/ : /[a-z0-9]/
+  let start = left.length
+  while (start > 0 && affix.test(left[start - 1])) start--
+  const before = left.slice(start)
   const after = right.match(numeric ? /^\d+/ : /^[a-z0-9]+/)?.[0] ?? ''
   ensure(before || after, 'Already correct')
   if (rule === 'rate-limit' && !before) ensure(!['s', 'ed', 'ing'].includes(after), 'Already correct')
@@ -88,7 +91,9 @@ function guarded(value: string, rule: Rule) {
   if (!classes.some(c => left === `(?<!${c})` && right.slice(guard) === `(?!${c})`)) return false
   if (rule !== 'rate-limit') return guard === 0
   const group = right.slice(0, guard)
-  return group.startsWith('(?:') && group.endsWith(')?') && same(group.slice(3, -2).split('|').sort(), ['ed', 'ing', 's'])
+  const suffixes = group.slice(3, -2).split('|')
+  return group.startsWith('(?:') && group.endsWith(')?') && suffixes.length === 3 &&
+    ['ed', 'ing', 's'].every(suffix => suffixes.includes(suffix))
 }
 
 // Reverse only reviewed guards for fingerprinting, never to generate a repair.
