@@ -1,0 +1,1170 @@
+{
+  "schema": "night-watch-1",
+  "mode": "actual",
+  "runId": "e4fb1274-31be-4154-a029-7190a635b96e",
+  "base": "25732cc88528a3506d00cb5c2460fa6fd9adf255",
+  "maxRepairs": 5,
+  "status": "finished",
+  "startedAt": "2026-12-20T16:04:12.351Z",
+  "deadline": "2026-12-20T22:14:12.351Z",
+  "nextPoll": "2026-12-20T22:14:12.459Z",
+  "incompletePoll": false,
+  "timing": {
+    "elapsedMs": 22200000,
+    "monitoredMs": 22200000,
+    "localMs": 1338400,
+    "planMs": 21688,
+    "requestMs": 94326,
+    "waitMs": 20745586,
+    "gapMs": 0,
+    "restarts": 0,
+    "longestContinuousMs": 22200000,
+    "segments": [
+      {
+        "from": "2026-12-20T16:04:12.351Z",
+        "to": "2026-12-20T22:14:12.351Z",
+        "ms": 22200000,
+        "reason": "start"
+      }
+    ]
+  },
+  "observations": {
+    "idle": 0,
+    "active": 7,
+    "unchanged": 30,
+    "unavailable": 0
+  },
+  "timeline": [
+    {
+      "at": "2026-12-20T16:04:12.351Z",
+      "type": "segment"
+    },
+    {
+      "at": "2026-12-20T16:04:12.383Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T16:04:14.802Z",
+      "type": "observed",
+      "period": "active",
+      "github": 4,
+      "sonar": 3,
+      "triage": [
+        {
+          "issue": 8,
+          "priority": 1,
+          "change": "new",
+          "draft": 10,
+          "action": "review_draft"
+        }
+      ],
+      "closedIssues": [],
+      "headChanges": [
+        {
+          "pr": 15,
+          "sha": "25732cc88528a3506d00cb5c2460fa6fd9adf255",
+          "change": "new"
+        },
+        {
+          "pr": 14,
+          "sha": "4024de6cb1ec25d30b396edcb22bd536dddc9c1b",
+          "change": "new"
+        },
+        {
+          "pr": 13,
+          "sha": "5e6142238b2ce4170f98bd1439802b41ec5dd860",
+          "change": "new"
+        },
+        {
+          "pr": 12,
+          "sha": "9c1ff4ee0a8567204680cda85797ce5f179738ac",
+          "change": "new"
+        },
+        {
+          "pr": 11,
+          "sha": "0cd42667885e7a29cd85e7358871d2eb245fe325",
+          "change": "new"
+        },
+        {
+          "pr": 10,
+          "sha": "7c1c2fda14e0ebc645efa4b305fc384a1d531019",
+          "change": "new"
+        },
+        {
+          "pr": 9,
+          "sha": "a95d70a8e0c90dba6ef1f7c17e13215e593ad242",
+          "change": "new"
+        }
+      ],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 9,
+        "sha": "a95d70a8e0c90dba6ef1f7c17e13215e593ad242",
+        "action": "review_head_only",
+        "transition": "first_ok",
+        "quality": "OK",
+        "analyzed": "2026-12-19T14:32:56.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T16:04:14.814Z",
+      "type": "planning"
+    },
+    {
+      "at": "2026-12-20T16:04:22.274Z",
+      "type": "intent",
+      "localRule": "401"
+    },
+    {
+      "at": "2026-12-20T16:08:45.843Z",
+      "type": "outcome",
+      "local": "local_verified",
+      "patchHash": "f0f4247074cced92ea8dffa09b8f7a5af326df5bc9049de1583558cbb5b0a3d5",
+      "verifiedReceipts": 5
+    },
+    {
+      "at": "2026-12-20T16:14:12.384Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T16:14:14.964Z",
+      "type": "observed",
+      "period": "active",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 10,
+        "sha": "7c1c2fda14e0ebc645efa4b305fc384a1d531019",
+        "action": "review_head_only",
+        "transition": "first_ok",
+        "quality": "OK",
+        "analyzed": "2026-12-19T14:32:08.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T16:14:14.974Z",
+      "type": "planning"
+    },
+    {
+      "at": "2026-12-20T16:14:20.460Z",
+      "type": "intent",
+      "localRule": "403"
+    },
+    {
+      "at": "2026-12-20T16:18:40.823Z",
+      "type": "outcome",
+      "local": "local_verified",
+      "patchHash": "c9bb6fb8581047211d1f26ccc2f1b35b2733dc493d72a8aa1461f28e671b7b2f",
+      "verifiedReceipts": 5
+    },
+    {
+      "at": "2026-12-20T16:24:12.385Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T16:24:14.735Z",
+      "type": "observed",
+      "period": "active",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 11,
+        "sha": "0cd42667885e7a29cd85e7358871d2eb245fe325",
+        "action": "review_head_only",
+        "transition": "first_ok",
+        "quality": "OK",
+        "analyzed": "2026-12-19T15:34:55.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T16:24:14.743Z",
+      "type": "planning"
+    },
+    {
+      "at": "2026-12-20T16:24:19.335Z",
+      "type": "intent",
+      "localRule": "429"
+    },
+    {
+      "at": "2026-12-20T16:28:40.409Z",
+      "type": "outcome",
+      "local": "local_verified",
+      "patchHash": "de8e9fb2f02505c51e6a1d255305c5f3e17a4d1f338e4daf0f37e6df31f3bb0b",
+      "verifiedReceipts": 5
+    },
+    {
+      "at": "2026-12-20T16:34:12.388Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T16:34:14.774Z",
+      "type": "observed",
+      "period": "active",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 12,
+        "sha": "9c1ff4ee0a8567204680cda85797ce5f179738ac",
+        "action": "review_head_only",
+        "transition": "first_ok",
+        "quality": "OK",
+        "analyzed": "2026-12-19T19:24:33.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T16:34:14.783Z",
+      "type": "planning"
+    },
+    {
+      "at": "2026-12-20T16:34:17.531Z",
+      "type": "intent",
+      "localRule": "rate-limit"
+    },
+    {
+      "at": "2026-12-20T16:38:41.529Z",
+      "type": "outcome",
+      "local": "local_verified",
+      "patchHash": "03709299fa5b60693572f265c352485676a38f8c00d5fb6d70bcebb214596b6b",
+      "verifiedReceipts": 5
+    },
+    {
+      "at": "2026-12-20T16:44:12.391Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T16:44:15.051Z",
+      "type": "observed",
+      "period": "active",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 13,
+        "sha": "5e6142238b2ce4170f98bd1439802b41ec5dd860",
+        "action": "review_head_only",
+        "transition": "first_ok",
+        "quality": "OK",
+        "analyzed": "2026-12-20T06:40:02.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T16:44:15.061Z",
+      "type": "planning"
+    },
+    {
+      "at": "2026-12-20T16:44:16.463Z",
+      "type": "intent",
+      "localRule": "quota-exceeded"
+    },
+    {
+      "at": "2026-12-20T16:49:05.859Z",
+      "type": "outcome",
+      "local": "local_verified",
+      "patchHash": "0d8c0e7ba87e025f40bf04006e9bee4451f12ab38115bf0293b6edc8a5566085",
+      "verifiedReceipts": 5
+    },
+    {
+      "at": "2026-12-20T16:54:12.393Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T16:54:15.063Z",
+      "type": "observed",
+      "period": "active",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 14,
+        "sha": "4024de6cb1ec25d30b396edcb22bd536dddc9c1b",
+        "action": "review_head_only",
+        "transition": "first_ok",
+        "quality": "OK",
+        "analyzed": "2026-12-20T07:32:58.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T17:04:12.402Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T17:04:14.667Z",
+      "type": "observed",
+      "period": "active",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 15,
+        "sha": "25732cc88528a3506d00cb5c2460fa6fd9adf255",
+        "action": "review_head_only",
+        "transition": "first_ok",
+        "quality": "OK",
+        "analyzed": "2026-12-20T16:00:32.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T17:14:12.404Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T17:14:15.000Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 9,
+        "sha": "a95d70a8e0c90dba6ef1f7c17e13215e593ad242",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-19T14:32:56.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T17:24:12.407Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T17:24:14.702Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 10,
+        "sha": "7c1c2fda14e0ebc645efa4b305fc384a1d531019",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-19T14:32:08.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T17:34:12.409Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T17:34:15.057Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 11,
+        "sha": "0cd42667885e7a29cd85e7358871d2eb245fe325",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-19T15:34:55.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T17:44:12.410Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T17:44:14.895Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 12,
+        "sha": "9c1ff4ee0a8567204680cda85797ce5f179738ac",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-19T19:24:33.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T17:54:12.411Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T17:54:14.907Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 13,
+        "sha": "5e6142238b2ce4170f98bd1439802b41ec5dd860",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-20T06:40:02.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T18:04:12.414Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T18:04:14.584Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 14,
+        "sha": "4024de6cb1ec25d30b396edcb22bd536dddc9c1b",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-20T07:32:58.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T18:14:12.414Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T18:14:15.307Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 15,
+        "sha": "25732cc88528a3506d00cb5c2460fa6fd9adf255",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-20T16:00:32.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T18:24:12.416Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T18:24:15.051Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 9,
+        "sha": "a95d70a8e0c90dba6ef1f7c17e13215e593ad242",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-19T14:32:56.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T18:34:12.418Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T18:34:14.815Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 10,
+        "sha": "7c1c2fda14e0ebc645efa4b305fc384a1d531019",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-19T14:32:08.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T18:44:12.421Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T18:44:15.092Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 11,
+        "sha": "0cd42667885e7a29cd85e7358871d2eb245fe325",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-19T15:34:55.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T18:54:12.424Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T18:54:14.579Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 12,
+        "sha": "9c1ff4ee0a8567204680cda85797ce5f179738ac",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-19T19:24:33.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T19:04:12.427Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T19:04:14.833Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 13,
+        "sha": "5e6142238b2ce4170f98bd1439802b41ec5dd860",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-20T06:40:02.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T19:14:12.429Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T19:14:14.777Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 14,
+        "sha": "4024de6cb1ec25d30b396edcb22bd536dddc9c1b",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-20T07:32:58.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T19:24:12.430Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T19:24:14.656Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 15,
+        "sha": "25732cc88528a3506d00cb5c2460fa6fd9adf255",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-20T16:00:32.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T19:34:12.431Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T19:34:15.151Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 9,
+        "sha": "a95d70a8e0c90dba6ef1f7c17e13215e593ad242",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-19T14:32:56.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T19:44:12.432Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T19:44:14.998Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 10,
+        "sha": "7c1c2fda14e0ebc645efa4b305fc384a1d531019",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-19T14:32:08.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T19:54:12.433Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T19:54:14.787Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 11,
+        "sha": "0cd42667885e7a29cd85e7358871d2eb245fe325",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-19T15:34:55.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T20:04:12.434Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T20:04:15.138Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 12,
+        "sha": "9c1ff4ee0a8567204680cda85797ce5f179738ac",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-19T19:24:33.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T20:14:12.435Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T20:14:14.812Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 13,
+        "sha": "5e6142238b2ce4170f98bd1439802b41ec5dd860",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-20T06:40:02.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T20:24:12.437Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T20:24:15.085Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 14,
+        "sha": "4024de6cb1ec25d30b396edcb22bd536dddc9c1b",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-20T07:32:58.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T20:34:12.439Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T20:34:14.627Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 15,
+        "sha": "25732cc88528a3506d00cb5c2460fa6fd9adf255",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-20T16:00:32.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T20:44:12.441Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T20:44:15.115Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 9,
+        "sha": "a95d70a8e0c90dba6ef1f7c17e13215e593ad242",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-19T14:32:56.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T20:54:12.441Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T20:54:15.224Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 10,
+        "sha": "7c1c2fda14e0ebc645efa4b305fc384a1d531019",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-19T14:32:08.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T21:04:12.450Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T21:04:14.743Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 11,
+        "sha": "0cd42667885e7a29cd85e7358871d2eb245fe325",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-19T15:34:55.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T21:14:12.451Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T21:14:14.913Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 12,
+        "sha": "9c1ff4ee0a8567204680cda85797ce5f179738ac",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-19T19:24:33.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T21:24:12.451Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T21:24:15.305Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 13,
+        "sha": "5e6142238b2ce4170f98bd1439802b41ec5dd860",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-20T06:40:02.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T21:34:12.453Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T21:34:15.393Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 14,
+        "sha": "4024de6cb1ec25d30b396edcb22bd536dddc9c1b",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-20T07:32:58.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T21:44:12.455Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T21:44:15.804Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 15,
+        "sha": "25732cc88528a3506d00cb5c2460fa6fd9adf255",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-20T16:00:32.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T21:54:12.456Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T21:54:15.512Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 9,
+        "sha": "a95d70a8e0c90dba6ef1f7c17e13215e593ad242",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-19T14:32:56.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T22:04:12.459Z",
+      "type": "poll"
+    },
+    {
+      "at": "2026-12-20T22:04:15.066Z",
+      "type": "observed",
+      "period": "unchanged",
+      "github": 4,
+      "sonar": 3,
+      "triage": [],
+      "closedIssues": [],
+      "headChanges": [],
+      "closedPRs": [],
+      "issues": 1,
+      "pulls": 7,
+      "gate": {
+        "pr": 10,
+        "sha": "7c1c2fda14e0ebc645efa4b305fc384a1d531019",
+        "action": "review_head_only",
+        "transition": "none",
+        "quality": "OK",
+        "analyzed": "2026-12-19T14:32:08.000Z",
+        "count": 0,
+        "rules": []
+      }
+    },
+    {
+      "at": "2026-12-20T22:14:12.351Z",
+      "type": "finished"
+    }
+  ]
+}

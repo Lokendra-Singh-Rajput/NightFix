@@ -1,6 +1,10 @@
 # NightFix · NightCoders
 
-Local environment for the WeMakeDevs Night Shift project. Agents run only on demand.
+NightFix uses Omega to coordinate five agents that investigate bugs, generate regression tests with Tirion and verify isolated repairs. Start a watch explicitly to monitor GitHub and SonarQube unattended.
+
+[Read the overnight report](docs/OVERNIGHT.md) · [Inspect the sanitized log](runs/public/e4fb1274-31be-4154-a029-7190a635b96e.json)
+
+The December 20–21 watch recorded 6 hours 10 minutes of continuous monitoring, 37 observations and five locally verified repairs.
 
 ## Phase 1: Omega supervises Tirion
 
