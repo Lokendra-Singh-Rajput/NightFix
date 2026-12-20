@@ -2,6 +2,7 @@ import { basename, join } from 'node:path'
 import { isDeepStrictEqual as same } from 'node:util'
 import { atomic, ensure, hash, read, uuid } from '../../omega-tirion/storage.ts'
 import { diagnostic, type Example } from '../github/diagnostic.ts'
+import { failures, maxWait, validateDeferred, type Deferred, type Failure, type Retry } from '../github/quota.ts'
 import { sha } from '../github/scout.ts'
 import { stages, type Stage } from '../stages.ts'
 
@@ -16,15 +17,17 @@ export function limits({ maxJobs, maxMinutes }: Limits) {
 
 export type Mode = 'actual' | 'simulated'
 type Checkpoint = { stage: Stage, stageId: string, receiptHash: string, checkpointId: string }
-export type Change = { type: 'resumed' | 'paused' | 'expired' | 'rejected' } |
+export type Change = { type: 'watch', watchId: string, until: number } |
+  { type: 'deferred', denial: Deferred } | { type: 'retry', attemptId: string } |
+  { type: 'resumed' | 'paused' | 'expired' | 'rejected' } |
   { type: 'intent', rule: Rule } | { type: 'child', childId: string } |
   ({ type: 'checkpoint' } & Checkpoint) | { type: 'local_verified', patchHash: string } |
-  { type: 'review', reason: 'missing_child' | 'invalid_evidence' | 'preview_failed' }
+  { type: 'review', reason: 'missing_child' | 'invalid_evidence' | 'preview_failed' | Failure }
 export type State = Limits & {
   schema: 1, runId: string, base: string, mode: Mode, startedAt: number, deadline: number,
   rules: Rule[], events: (Change & { at: number })[]
 }
-type Job = { rule: Rule, childId?: string, checkpoints: Checkpoint[], activeMs: number,
+type Job = { rule: Rule, denial?: Deferred, retry?: Retry, childId?: string, checkpoints: Checkpoint[], activeMs: number,
   status: 'pending' | 'in_progress' | 'local_verified' | 'rejected' | 'review', patchHash?: string }
 
 function id(value: string) { return typeof value === 'string' && uuid.test(value) }
@@ -45,19 +48,48 @@ export function replay(s: State) {
   const jobs: Job[] = rules.map(rule => ({ rule, status: 'pending', activeMs: 0, checkpoints: [] }))
   const ids = new Set([runId])
   let index = 0, last = startedAt
-  let status: 'running' | 'paused' | 'expired' | 'review' | 'drained' = 'running'
+  let watch: { watchId: string, until: number } | undefined
+  let attemptDeadline = deadline
+  let status: 'running' | 'paused' | 'expired' | 'review' | 'drained' | 'deferred' = 'running'
   for (const event of events) {
     const { at, type } = event
     const job = jobs[index]
-    ensure(job && time(at) && at >= last && (status === 'running' || (status === 'paused' && type === 'resumed')))
+    ensure(job && time(at) && at >= last && (status === 'running' || (status === 'paused' && type === 'resumed') ||
+      (status === 'deferred' && type === 'retry')))
     const active = job.status === 'in_progress'
-    if (active && type !== 'resumed') job.activeMs += at - last
+    if (active && type !== 'resumed' && type !== 'retry') job.activeMs += at - last
     last = at
     switch (type) {
+      case 'watch': {
+        const { watchId, until } = event
+        ensure(event === events[0] && maxJobs === 1 && maxMinutes === 16 && id(watchId) && time(until) &&
+          until >= deadline && same(event, { type, at, watchId, until }))
+        watch = { watchId, until }
+        break
+      }
+      case 'deferred': {
+        const { denial } = event
+        validateDeferred(denial)
+        ensure(watch && active && job.childId && !job.denial && at < deadline && denial.reset <= at + maxWait &&
+          stages[job.checkpoints.length] === denial.role && same(event, { type, at, denial }))
+        job.denial = denial
+        status = 'deferred'
+        break
+      }
+      case 'retry': {
+        const { attemptId } = event
+        attemptDeadline = at + 16 * 60_000
+        ensure(watch && status === 'deferred' && job.denial && !job.retry && id(attemptId) && !ids.has(attemptId) &&
+          at >= job.denial.reset && attemptDeadline <= watch.until && same(event, { type, at, attemptId }))
+        ids.add(attemptId)
+        job.retry = { denial: job.denial, attemptId }
+        status = 'running'
+        break
+      }
       case 'resumed':
       case 'paused':
       case 'expired':
-        ensure(same(event, { at, type }) && (type !== 'expired' || at >= deadline))
+        ensure(same(event, { at, type }) && (type !== 'expired' || at >= attemptDeadline) && !(job.retry && type === 'resumed'))
         status = type === 'resumed' ? 'running' : type
         break
       case 'intent':
@@ -95,14 +127,14 @@ export function replay(s: State) {
         break
       case 'review': {
         const { reason } = event
-        ensure(active && ['missing_child', 'invalid_evidence', 'preview_failed'].includes(reason) && same(event, { at, type, reason }))
+        ensure(active && ['missing_child', 'invalid_evidence', 'preview_failed', ...failures].includes(reason) && same(event, { at, type, reason }))
         job.status = status = 'review'
         break
       }
       default: ensure(false)
     }
   }
-  return { jobs, index, status, last }
+  return { jobs, index, status, last, watch, attemptDeadline }
 }
 
 export function load(dir: string) {

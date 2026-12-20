@@ -351,6 +351,103 @@ test('exclusive Omega lock, cancellation and manual resume preserve the deadline
   assert.equal(resumed.claims[0].outcome?.status, 'local_verified')
 })
 
+function waiting(f: ReturnType<typeof fixture>, wait: number) {
+  const shift = randomUUID(), calls: string[] = []
+  const denial = { role: 'detective' as const, reset: epoch + wait * minute, receiptHash: hash('denied') }
+  let watchId = '', until = 0
+  f.worker.plan = async () => ['401']
+  f.worker.run = async (cmd, options) => {
+    calls.push(cmd.action)
+    watchId = options.admission.watchId!
+    until = options.admission.deadline
+    options.started(shift)
+  }
+  f.worker.inspect = async id => {
+    assert.equal(id, shift)
+    return { status: 'deferred', base: f.cmd.base, rule: '401', startedAt: epoch, deadline: epoch + 16 * minute,
+      watch: { watchId, until }, denial }
+  }
+  return calls
+}
+
+for (const [reason, wait, maxRepairs] of [['invocation_cap', 5, 1], ['outside_window', 33, 2], ['insufficient_time', 15, 2]] as const) {
+  test(`quota: ${reason} cannot extend time or authorize a fourth invocation`, async t => {
+    const f = fixture(t), calls = waiting(f, wait)
+    const result = report(await f.run({ ...f.cmd, maxRepairs }))
+    assert.deepEqual(calls, ['start'])
+    assert.equal(result.observations.idle, 4)
+    assert.equal(result.quota[0].status, 'deferred_for_review')
+    assert.equal(result.quota[0].reason, reason)
+    assert.match(result.summary!.join(' '), new RegExp(reason))
+    assert.equal(result.timing.localMs, 0)
+  })
+}
+
+test('quota: cancellation before retry intent, downtime past the watch deadline, no catch-up', async t => {
+  const f = fixture(t), calls = waiting(f, 10), cancel = new AbortController()
+  f.simulated.sleep = async () => cancel.abort()
+  const first = await f.run({ ...f.cmd, maxRepairs: 3 }, cancel.signal)
+  assert.equal(report(first, false).quota[0].status, 'waiting')
+  f.advance(60 * minute)
+  const result = report(await f.run(resume(first.runId)))
+  assert.deepEqual(calls, ['start'])
+  assert.equal(result.quota[0].reason, 'insufficient_time')
+  assert.equal(result.deadline, new Date(first.deadline).toISOString())
+  assert.equal(result.observations.idle, 1)
+})
+
+test('quota: crash before intent resumes once after reset without advancing the separate network backoff', async t => {
+  const f = fixture(t), calls = waiting(f, 25), cancel = new AbortController(), sleep = f.simulated.sleep
+  f.control.respond = () => f.calls.length === 1 ? new Response(null, { status: 429 }) : []
+  f.simulated.sleep = async () => cancel.abort()
+  const paused = await f.run({ ...f.cmd, minutes: 71, maxRepairs: 2 }, cancel.signal)
+  const file = f.file(paused.runId), { checksum, ...running } = JSON.parse(text(file))
+  assert.equal(running.events.pop().type, 'paused')
+  writeFileSync(file, JSON.stringify({ ...running, checksum: hash(JSON.stringify(running)) }) + '\n')
+  f.advance(30 * minute)
+  const run = f.worker.run, inspect = f.worker.inspect
+  f.worker.run = async (cmd, options) => {
+    assert.equal(f.time.wall, epoch + 30 * minute)
+    assert.equal(f.calls.length, 1)
+    assert.equal(cmd.action, 'resume')
+    await run(cmd, options)
+    const retry = options.admission.retry
+    f.worker.inspect = async id => ({ ...await inspect(id), retry, status: 'done', result: outcome('local_verified') })
+    throw new Error(secret) // only the linked child evidence can prove the outcome
+  }
+  f.simulated.sleep = sleep
+  const state = await f.run(resume(paused.runId))
+  assert.deepEqual(calls, ['start', 'resume'])
+  assert.equal(report(state).quota[0].status, 'recovered')
+  assert.deepEqual(state.events.filter(e => e.type === 'poll').map(e => e.at), [epoch, epoch + 60 * minute, epoch + 70 * minute])
+})
+
+test('quota: interruption after retry intent never sends again, including an unanswered child', async t => {
+  const f = fixture(t), calls = waiting(f, 5), controller = new AbortController()
+  const run = f.worker.run
+  let saved = '', id = ''
+  f.worker.run = async (cmd, options) => {
+    await run(cmd, options)
+    if (cmd.action === 'resume') {
+      id = options.admission.watchId!
+      saved = text(f.file(id))
+      assert.equal(JSON.parse(saved).events.at(-1).type, 'quota_retry')
+      controller.abort()
+      throw new Error(secret)
+    }
+  }
+  const first = await f.run({ ...f.cmd, maxRepairs: 2 }, controller.signal)
+  assert.equal(report(first).status, 'paused')
+  assert.ok(saved)
+  writeFileSync(f.file(id), saved)
+  const result = report(await f.run(resume(id)))
+  assert.deepEqual(calls, ['start', 'resume'])
+  assert.equal(result.observations.idle, 4)
+  assert.equal(result.claims[0].outcome?.status, 'review')
+  assert.equal(result.quota[0].retriesReserved, 1)
+  assert.doesNotMatch(JSON.stringify(result), /private-body/)
+})
+
 test('checksum, identity, event ordering, unexpected fields and links fail closed on read and resume', async t => {
   const f = fixture(t), cancel = new AbortController()
   f.simulated.sleep = async () => cancel.abort()

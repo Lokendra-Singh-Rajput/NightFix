@@ -24,7 +24,7 @@ export async function drive<E extends Links>(data: string, dir: string, s: Workf
   signal: AbortSignal, afterCheckpoint: Options['afterCheckpoint'], workflow: typeof graph,
   verify: (data: string, dir: string, evidence: E) => unknown,
   executeStage: (data: string, dir: string, stage: Stage, evidence: E, signal: AbortSignal,
-    intent: (childId: string) => void) => Promise<{ runId: string, receiptHash: string }>) {
+    intent: (childId: string) => void) => Promise<{ runId: string, receiptHash: string }>, journalId = s.runId) {
   const tools = new ToolRegistry()
   let stopped: StageStop | undefined
   let active: ReturnType<typeof executeStage> | undefined
@@ -60,7 +60,7 @@ export async function drive<E extends Links>(data: string, dir: string, s: Workf
     }))
   }
   const runner = new AgentWorkflowRunner({
-    runtime: new OmegaRuntime({ tools }), journal: { runId: s.runId, store }, durability: 'sync',
+    runtime: new OmegaRuntime({ tools }), journal: { runId: journalId, store }, durability: 'sync',
     async onCheckpoint(cp, ctx) {
       if (cp.phase === 'failed' || cp.phase === 'waiting') return
       const stage = stages[s.completed.length]

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
@@ -12,6 +12,10 @@ import { fallback, reviewedBase } from '../scripts/orchestration/github/diagnost
 import { parseArgs } from '../scripts/orchestration/shift/cli.ts'
 import { inspect, plan, runShift } from '../scripts/orchestration/shift/queue.ts'
 import { candidates } from '../scripts/orchestration/shift/state.ts'
+import { refusal, resetTime } from '../scripts/orchestration/github/quota.ts'
+import { local } from '../scripts/orchestration/watch/local.ts'
+import { exportWatch, readWatch, report } from '../scripts/orchestration/watch/report.ts'
+import { runWatch } from '../scripts/orchestration/watch/scheduler.ts'
 
 const text = (file: string) => readFileSync(file, 'utf8')
 const resume = (runId: string) => ({ action: 'resume', runId } as const)
@@ -60,15 +64,24 @@ function fixture(t: test.TestContext, barrier?: 'skip' | 'cancel') {
   git('update-ref', 'HEAD', base)
   symlinkSync(resolve('node_modules'), join(repo, 'node_modules'), 'dir')
   const calls: string[] = [], network: string[] = []
-  const control = { onCall: () => {}, fail: false }
+  let denied = 0
+  const control = { onCall: () => {}, fail: false,
+    refusal: async (_role: string, _sandbox: LocalSandbox): Promise<object | undefined> => undefined }
   t.mock.method(globalThis, 'fetch', async () => { network.push('request'); assert.fail('Unexpected network') })
   t.mock.method(LocalSandbox.prototype, 'run', async function (this: LocalSandbox, cmd: Parameters<LocalSandbox['run']>[0]) {
     assert.match(cmd.command, /(^|\/)tirion$/)
-    const { input, rule } = candidates[Math.floor(calls.length / 3)]
-    const role = ['detective', 'reproducer', 'surgeon'][calls.length % 3]
+    const position = calls.length - denied
+    const { input, rule } = candidates[Math.floor(position / 3)]
+    const role = ['detective', 'reproducer', 'surgeon'][position % 3]
+    assert.ok(String(cmd.stdin).startsWith(role + ':'))
     calls.push(`${rule}:${role}`)
     control.onCall()
     assert.equal(await this.readFile('diagnose.ts'), excerpt(original))
+    const refusal = await control.refusal(role, this)
+    if (refusal) {
+      denied++
+      return { exitCode: 1, stdout: JSON.stringify(refusal), stderr: 'private-token', timedOut: false }
+    }
     if (role === 'detective') await this.writeFile('cause.json', JSON.stringify({ rule, cause: 'embedded-number' }))
     else if (role === 'reproducer') await this.writeFile('regression.test.ts', `import test from "node:test";
 import assert from "node:assert/strict";
@@ -281,3 +294,156 @@ test('invalid identities, transitions, checkpoint and expired downtime fail clos
   assert.ok(expired.elapsedMs - expired.activeMs >= 120_000)
   assert.deepEqual(calls, [])
 })
+
+const minute = 60_000
+const refused = { schema_version: 1, provider: 'openai_codex', exit_code: 1, exit_classification: 'failure',
+  outcome: { status: 'failed' }, model_steps: 0, tools: { started: 0, succeeded: 0, failed: 0 },
+  final_text: '', error: 'ChatGPT quota exhausted; resets in 35m' }
+
+function supervised(t: test.TestContext) {
+  const f = fixture(t), start = Date.now()
+  let wall = start, tick = () => {}, polls = 0
+  const advance = (ms: number) => { wall += ms }
+  t.mock.method(Date, 'now', () => wall)
+  const cmd = { action: 'start', base: f.cmd.base, minutes: 70, maxRepairs: 2 } as const
+  const simulated = {
+    worker: local(f.paths, 'simulated'), now: () => wall, monotonic: () => wall - start,
+    heartbeat(fn: () => void, ms: number) {
+      assert.equal(ms, 30_000)
+      tick = fn
+      return () => { tick = () => {} }
+    },
+    async sleep(ms: number) {
+      assert.ok(ms > 0 && ms <= minute)
+      while (ms >= 30_000) { advance(30_000); tick(); ms -= 30_000 }
+      advance(ms)
+    },
+    async transport(url: string | URL | Request) {
+      if (String(url).includes('/issues?')) polls++
+      return Response.json([])
+    }
+  }
+  // Keep the real under-lock selection; don't probe the other four rules in each test.
+  simulated.worker.plan = async () => ['401']
+  const file = (id: string) => join(f.paths.data, 'night-watch', id, 'state.json')
+  const run = (command: Parameters<typeof runWatch>[1] = cmd, signal?: AbortSignal) => runWatch(f.paths, command, { simulated, signal })
+  return { ...f, cmd, start, simulated, run, file, advance, polls: () => polls }
+}
+
+test('quota: durable Surgeon refusal, cancellation, polling through reset and one linked native suffix', async t => {
+  const f = supervised(t), cancel = new AbortController()
+  const sleep = f.simulated.sleep
+  f.simulated.sleep = async ms => { await sleep(ms); cancel.abort() }
+  let retryAt = 0, polls = 0
+  f.control.refusal = async role => {
+    if (role !== 'surgeon') return
+    if (f.calls.length === 3) return refused
+    retryAt = Date.now()
+    polls = f.polls()
+  }
+  const paused = await f.run({ ...f.cmd, minutes: 370 }, cancel.signal)
+  const first = report(paused)
+  assert.equal(first.status, 'paused')
+  const shift = first.claims[0].shiftId!, job = inspect(f.paths.data, shift, true).jobs[0]
+  const root = f.child(shift, job.childId!), original = ['state.json', 'tools.jsonl', 'deferred.json', 'regression.test.ts']
+  const terminal = JSON.parse(text(join(root, 'tools.jsonl')).trim().split('\n').at(-1)!)
+  assert.equal(first.quota[0]?.status, 'waiting', JSON.stringify([readdirSync(root), terminal.status, terminal.error]))
+  const before = original.map(name => text(join(root, name)))
+  assert.equal(JSON.parse(before[0]).checkpoint.nextNodeIds[0], 'surgeon')
+  assert.equal(JSON.parse(before[1].trim().split('\n').at(-1)!).status, 'failed')
+  await assert.rejects(runShift(f.paths, resume(shift), { simulated: {} }))
+  f.simulated.sleep = sleep
+  f.advance(2 * minute)
+  const state = await f.run(resume(paused.runId)), result = report(readWatch(f.paths.data, state.runId))
+  assert.equal(result.quota[0].status, 'recovered', JSON.stringify(result.claims))
+  assert.equal(result.claims[0].outcome?.receipts.length, 5)
+  assert.equal(result.unreservedInvocations, 2)
+  assert.equal(retryAt, f.start + 35 * minute)
+  assert.equal(result.quota[0].retryIntentUTC, new Date(retryAt).toISOString())
+  assert.match(result.summary!.join(' '), /quota denied.*retry intent.*recovered/)
+  assert.equal(polls, 4)
+  assert.equal(f.polls(), 37)
+  assert.equal(result.timing.gapMs, 2 * minute)
+  assert.equal(result.timing.localMs, 0)
+  assert.equal(state.events.filter(e => e.type === 'pulse').length, 736)
+  assert.ok(state.events.length < 900 && statSync(f.file(state.runId)).size < 8 * 1024 * 1024)
+  assert.deepEqual(f.calls, ['401:detective', '401:reproducer', '401:surgeon', '401:surgeon'])
+  assert.deepEqual(original.map(name => text(join(root, name))), before)
+  const suffix = join(root, 'retry', job.childId!)
+  const journal = text(join(suffix, 'tools.jsonl')).trim().split('\n').map(row => JSON.parse(row))
+  assert.deepEqual(journal.map(r => r.input.name), ['surgeon', 'surgeon', 'guardian', 'guardian'])
+  assert.ok(journal.every(r => r.taskId === result.claims[0].retry!.attemptId))
+  assert.equal(text(join(suffix, 'regression.test.ts')), before[3])
+  const guardian = JSON.parse(text(join(suffix, 'guardian.json')))
+  assert.equal(guardian.testHash, hash(before[3]))
+  assert.equal(guardian.before.failed, 1)
+  assert.equal(guardian.after.passed, 1)
+  assert.equal(guardian.build, 'passed')
+  assert.doesNotMatch(before.slice(0, 3).join('') + JSON.stringify(result) + JSON.stringify(journal), /private-|ChatGPT|Do not run|nightfix-role-/)
+  assert.throws(() => exportWatch(f.paths.data, join(f.paths.repo, 'runs'), state.runId))
+})
+
+test('quota: only a complete provider denial with no steps or effects and one bounded reset', () => {
+  const now = Date.parse('2026-01-01T00:00:00Z')
+  const decision = (fields: object) => refusal(JSON.stringify({ ...refused, ...fields }), now)
+  assert.equal(decision({}), now + 35 * minute)
+  for (const wait of ['in 1h 2m 3s', 'in 1h2m3s', 'at 2026-01-01T01:02:03Z', 'at 2026-01-01T01:02:03.000Z']) {
+    assert.equal(resetTime('quota exhausted; resets ' + wait, now), now + 3723000)
+  }
+  for (const wait of ['in 0s', 'in -1m', 'in 2', 'in 1.5h', 'in 25h', 'in 10m 90s', 'in 10m or 5h',
+    'in 10m (at 2:30)', 'at 2025-01-01T00:00:00Z', 'at 2026-01-01T24:00:00Z', 'at 2026-01-01T02:00:00', 'in 30s\n']) {
+    assert.equal(resetTime('quota exhausted; resets ' + wait, now), undefined, wait)
+  }
+  for (const error of ['build 14290', '429', 'quota exceeded', 'quota exhausted', 'hard billing limit', 'invalid_grant',
+    'insufficient_quota', 'credit_balance_exhausted', 'permission denied', 'connection_lost', 'timeout', 'HTTP 401']) {
+    assert.equal(decision({ error }), error === 'quota exhausted' ? 'no_reset' : 'provider_failure')
+    assert.equal(decision({ error: error + ': ' + refused.error }), 'provider_failure')
+  }
+  for (const exit_classification of ['permission_fail', 'cancelled', 'connection_lost', 'budget_cap', 'incomplete', 'unknown']) {
+    assert.equal(decision({ exit_classification }), 'unconfirmed')
+  }
+  for (const change of [{ schema_version: 2 }, { provider: 'openai' }, { model_steps: 1 }, { model_steps: undefined },
+    { outcome: { status: 'completed' } }, { exit_code: 75 }, { final_text: 'private' }, { tools: {} }, { tools: undefined },
+    { tools: { started: 1 } }, { incomplete: { had_tool_successes: true } }, { command_outcomes: [{}] }, { error: 'x'.repeat(40000) }]) {
+    assert.notEqual(typeof decision(change), 'number')
+  }
+  assert.equal(refusal(JSON.stringify(refused).replace('{', '{"model_steps":2,'), now), 'unconfirmed')
+  assert.equal(refusal('not JSON', now), 'unconfirmed')
+})
+
+for (const variant of ['twice', 'partial', 'extra', 'dirty', 'corrupt', 'auth', 'no_reset', 'budget_cap'] as const) {
+  test(`quota: ${variant} stops model work for review but keeps polling`, async t => {
+    const f = supervised(t)
+    f.control.refusal = async (_role, sandbox) => {
+      if (variant === 'partial') await sandbox.writeFile('diagnose.ts', 'changed')
+      if (variant === 'extra') await sandbox.writeFile('cause.json', '{}')
+      if (variant === 'auth') return { ...refused, error: 'HTTP 401 private-token' }
+      if (variant === 'no_reset') return { ...refused, error: 'quota exhausted' }
+      if (variant === 'budget_cap') return { ...refused, exit_classification: 'budget_cap' }
+      return refused
+    }
+    let state
+    if (variant === 'dirty' || variant === 'corrupt') {
+      const cancel = new AbortController(), sleep = f.simulated.sleep
+      f.simulated.sleep = async () => cancel.abort()
+      const paused = await f.run(f.cmd, cancel.signal)
+      assert.equal(report(paused).quota[0].status, 'waiting')
+      if (variant === 'dirty') writeFileSync(join(f.paths.repo, 'dirty'), 'private-token')
+      else {
+        const id = report(paused).claims[0].shiftId!, child = inspect(f.paths.data, id, false).jobs[0].childId!
+        const path = join(f.child(id, child), 'tools.jsonl')
+        writeFileSync(path, text(path) + '\n')
+      }
+      f.simulated.sleep = sleep
+      state = await f.run(resume(paused.runId))
+    } else state = await f.run()
+    const result = report(state), outcome = result.claims[0].outcome
+    assert.equal(result.status, 'finished')
+    assert.equal(outcome?.status, 'review')
+    assert.equal(outcome.reason, ({ twice: 'quota_repeated', partial: 'unsafe_effects', extra: 'unsafe_effects',
+      dirty: 'invalid_evidence', corrupt: 'invalid_evidence', auth: 'provider_failure', no_reset: 'no_reset', budget_cap: 'unconfirmed' })[variant])
+    assert.equal(f.calls.length, variant === 'twice' ? 2 : 1)
+    assert.equal(f.polls(), 7)
+    assert.doesNotMatch(JSON.stringify(result) + text(f.file(state.runId)), /private-token|ChatGPT|Do not run/)
+  })
+}

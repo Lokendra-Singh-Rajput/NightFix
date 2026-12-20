@@ -13,6 +13,7 @@ import type { Links } from '../state.ts'
 import { checkout, diagnose, local, originalSource, pin, regression, repair, restorePin, stage, type Pin } from './checkout.ts'
 import { boundary, checks, contract, excerpt, regressionText, validateEdit, validateTest, type CaseId } from './contract.ts'
 import { diagnostic, type Example, type Role } from './diagnostic.ts'
+import { watched, type Observation } from './quota.ts'
 import { main, select, sha } from './scout.ts'
 
 export async function scout(repo: string, issue: number | undefined, transport: typeof fetch, signal: AbortSignal, v2 = false) {
@@ -66,7 +67,7 @@ function diagnosis(id: Example, proposal: unknown, original: string, worker: Ret
     excerptHash: hash(diagnostic.excerpt(original)) }
 }
 
-async function delegate(dir: string, runId: string, signal: AbortSignal, original: string, id: Example, role: Role, test: string) {
+async function delegate(dir: string, runId: string, signal: AbortSignal, original: string, id: Example, role: Role, test: string, watch?: Observation) {
   const root = mkdtempSync(join(tmpdir(), 'nightfix-role-'))
   const worker = new TirionWorker(runId, signal)
   const part = diagnostic.excerpt(original)
@@ -75,7 +76,8 @@ async function delegate(dir: string, runId: string, signal: AbortSignal, origina
   try {
     writeFileSync(join(root, 'diagnose.ts'), part, { mode: 0o600, flag: 'wx' })
     if (role === 'surgeon') writeFileSync(join(root, 'regression.test.ts'), test, { mode: 0o600, flag: 'wx' })
-    const result = await worker.run(root, diagnostic.task(id, role))
+    const task = diagnostic.task(id, role)
+    const result = watch ? await watched(worker, root, task, signal, role, runId, part, test, watch) : await worker.run(root, task)
     completed = workerDetails(result)
     signal.throwIfAborted()
     const artifact = role === 'detective' ? 'cause.json' : 'regression.test.ts'
@@ -95,7 +97,7 @@ async function delegate(dir: string, runId: string, signal: AbortSignal, origina
     }
     return { result, text: role === 'surgeon' ? source : response }
   } catch {
-    atomic(join(dir, 'worker-failure.json'), JSON.stringify({ role, runId, attempt: 1, durationMs: Date.now() - start,
+    if (!watch?.denial) atomic(join(dir, 'worker-failure.json'), JSON.stringify({ role, runId, attempt: 1, durationMs: Date.now() - start,
       outcome: completed ? 'rejected' : 'unconfirmed', worker: completed, excerptHash: hash(part) }) + '\n')
     throw new Error('Worker did not produce a verified artifact')
   } finally {
@@ -172,7 +174,7 @@ export function restore(repo: string, dir: string, links: Links) {
   return { target, test, edited, patchHash, tree }
 }
 
-export function performer(issue: number | Pin | undefined, transport: typeof fetch, deadline = Infinity) {
+export function performer(issue: number | Pin | undefined, transport: typeof fetch, deadline = Infinity, watch?: Observation) {
   return async (repo: string, dir: string, name: Stage, links: Links, signal: AbortSignal, intent: (id: string) => void) => {
     const { target, test, edited } = restore(repo, dir, links)
     const runId = randomUUID()
@@ -221,7 +223,7 @@ export function performer(issue: number | Pin | undefined, transport: typeof fet
         await current(repo, target, transport, signal)
         intent(runId)
         const generated = typeof id === 'number' ? await edit(runId, signal, original, id, test || undefined)
-          : await delegate(dir, runId, signal, original, id, name, test)
+          : await delegate(dir, runId, signal, original, id, name, test, watch)
         const worker = workerDetails(generated.result)
         const { text } = generated
         if (name === 'detective') {

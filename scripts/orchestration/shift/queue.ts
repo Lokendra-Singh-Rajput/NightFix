@@ -1,11 +1,13 @@
 import { lstatSync, readdirSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import { isDeepStrictEqual as same } from 'node:util'
 import { setImmediate as yieldToTimers } from 'node:timers/promises'
 import { defineHarness } from '@future-agi/omega-sdk'
-import { allocate, DemoFailure, directory, ensure, runPath, uuid } from '../../omega-tirion/storage.ts'
+import { allocate, DemoFailure, directory, ensure, hash, runPath, uuid } from '../../omega-tirion/storage.ts'
 import { cleanHead, local, type Pin } from '../github/checkout.ts'
 import { sha } from '../github/scout.ts'
-import { inspectLocal, localCheckpoint, prepare, preview, type Context } from '../github/workflow.ts'
+import type { Observation, Retry } from '../github/quota.ts'
+import { inspectDenial, inspectLocal, localCheckpoint, prepare, preview, type Context } from '../github/workflow.ts'
 import type { Stage } from '../stages.ts'
 import { candidates, limits, load, replay, save, type Change, type Limits, type Mode, type State } from './state.ts'
 
@@ -14,17 +16,18 @@ type Start = Limits & { action: 'start', local: true, base: string }
 type Resume = { action: 'resume', runId: string }
 type Options = {
   signal?: AbortSignal, started?: (id: string) => void,
-  admission?: { base: string, rule: State['rules'][number], deadline: number },
+  admission?: { base: string, rule: State['rules'][number], deadline: number, watchId?: string, retry?: Retry },
   simulated?: { afterCheckpoint?: (stage: Stage, childId: string) => Promise<void> }
 }
 const offline: typeof fetch = async () => { throw new Error('No shift transport') }
 
 function summary(s: State, detailed: boolean) {
-  const { jobs, status, last } = replay(s)
+  const { jobs, status, last, watch } = replay(s)
+  const end = s.events.at(-1)
   const now = status === 'running' || status === 'paused' ? Math.max(last, Date.now()) : last
   const { runId, mode, base, startedAt, deadline, maxJobs, maxMinutes } = s
   return { runId, mode, scope: 'local', remoteSonar: 'unverified', base, startedAt, deadline, maxJobs, maxMinutes,
-    status, lastEventAt: last, elapsedMs: now - startedAt, activeMs: jobs.reduce((sum, j) => sum + j.activeMs, 0),
+    status, watch, reason: end?.type === 'review' ? end.reason : undefined, lastEventAt: last, elapsedMs: now - startedAt, activeMs: jobs.reduce((sum, j) => sum + j.activeMs, 0),
     verified: jobs.filter(j => j.status === 'local_verified').length, pending: jobs.filter(j => j.status === 'pending').length,
     jobs, events: detailed ? s.events : undefined }
 }
@@ -68,10 +71,10 @@ async function select(paths: Paths, base: string, maxJobs: number, mode: Mode, s
   return rules
 }
 
-export async function plan(paths: Paths, expected?: string, outer?: AbortSignal) {
+export async function plan(paths: Paths, expected?: string, outer?: AbortSignal, mode: Mode = 'actual') {
   const base = cleanHead(paths.repo, expected)
   const limit = AbortSignal.timeout(90_000)
-  const rules = await select(paths, base, 5, 'actual', outer ? AbortSignal.any([outer, limit]) : limit)
+  const rules = await select(paths, base, 5, mode, outer ? AbortSignal.any([outer, limit]) : limit)
   return { status: 'plan', scope: 'local', base, rules, modelCalls: 0, remoteSonar: 'unverified' }
 }
 
@@ -82,12 +85,27 @@ function targetFor(repo: string, base: string, rule: State['rules'][number]) {
 
 type RecordChange = (change: Change) => void
 
+function binding(s: State) {
+  const at = s.events.findIndex(e => e.type === 'deferred')
+  return hash(JSON.stringify({ ...s, events: s.events.slice(0, at < 0 ? s.events.length : at) }))
+}
+
+async function validateDenial(ctx: Context, s: State, target: Pin) {
+  const { jobs: [job], watch } = replay(s)
+  ensure(watch && job.childId)
+  const { prior, link } = await inspectDenial(ctx, job.childId, target, binding(s))
+  ensure(prior.completed.length === job.checkpoints.length && job.checkpoints.at(-1)?.checkpointId === prior.checkpoint!.id)
+  for (const row of job.checkpoints) ensure(same(prior.evidence[row.stage], { runId: row.stageId, receiptHash: row.receiptHash }))
+  if (job.denial) ensure(same(job.denial, link))
+  return link
+}
+
 // A native checkpoint is durable before its callback. Repair a one-event gap,
 // but never infer success from a child exit code, returned object or report.
 async function reconcile(ctx: Context, s: State, index: number, target: Pin, record: RecordChange) {
   const job = replay(s).jobs[index]
   ensure(job.childId)
-  const { state, patchHash } = await inspectLocal(ctx, job.childId, target)
+  const { state, patchHash } = await inspectLocal(ctx, job.childId, target, job.retry && { binding: binding(s), retry: job.retry })
   const count = job.checkpoints.length
   ensure(state.completed.length === count || state.completed.length === count + 1)
   for (const link of job.checkpoints) {
@@ -113,24 +131,27 @@ async function reconcile(ctx: Context, s: State, index: number, target: Pin, rec
 // Read-only admission for a supervising watch. A terminal result must still
 // match its native journal, receipts and reconstructed diff. Only runShift
 // under the shift lock may actually commit a missing checkpoint or resume.
-export async function inspectSingle(paths: Paths, id: string) {
+export async function inspectSingle(paths: Paths, id: string, mode: Mode = 'actual') {
   const data = runPath(join(directory(paths.data), 'shifts'), id)
   const s = load(data)
-  ensure(s.mode === 'actual' && s.maxJobs === 1)
+  ensure(s.mode === mode && s.maxJobs === 1)
   const { jobs: [job], status } = replay(s)
   if (status === 'drained' || job.status === 'in_progress') {
     const { target } = targetFor(paths.repo, s.base, job.rule)
-    await reconcile({ repo: paths.repo, data, transport: offline }, s, 0, target, () => {})
+    const ctx = { repo: paths.repo, data, transport: offline }
+    if (status === 'deferred') await validateDenial(ctx, s, target)
+    else await reconcile(ctx, s, 0, target, () => {})
   }
   return summary(s, false)
 }
 
 async function execute(ctx: Context, s: State, outer: AbortSignal, options: Options) {
   const record: RecordChange = change => save(ctx.data, s, { at: Date.now(), ...change })
-  const signal = AbortSignal.any([outer, AbortSignal.timeout(Math.max(1, s.deadline - Date.now()))])
-  const stopped = () => signal.aborted || Date.now() >= s.deadline
-  const stop = () => record({ type: Date.now() >= s.deadline ? 'expired' : 'paused' })
-  const prior = replay(s)
+  const prior = replay(s), deadline = prior.attemptDeadline
+  const signal = AbortSignal.any([outer, AbortSignal.timeout(Math.max(1, deadline - Date.now()))])
+  const stopped = () => signal.aborted || Date.now() >= deadline
+  const stop = () => record(prior.jobs[0].retry ? { type: 'review', reason: 'unconfirmed' } :
+    { type: Date.now() >= deadline ? 'expired' : 'paused' })
   for (let i = 0; i < prior.index; i++) {
     const { target } = targetFor(ctx.repo, s.base, prior.jobs[i].rule)
     await reconcile(ctx, s, i, target, record)
@@ -141,7 +162,7 @@ async function execute(ctx: Context, s: State, outer: AbortSignal, options: Opti
     const job = jobs[index]
     if (job.status === 'pending' && stopped()) { stop(); break }
     const { request, target } = targetFor(ctx.repo, s.base, job.rule)
-    if (job.status === 'in_progress') {
+    if (job.status === 'in_progress' && !job.retry) {
       if (!job.childId) { record({ type: 'review', reason: 'missing_child' }); break }
       try {
         if (await reconcile(ctx, s, index, target, record) !== 'running') continue
@@ -153,9 +174,11 @@ async function execute(ctx: Context, s: State, outer: AbortSignal, options: Opti
     if (stopped()) { stop(); break }
     if (!job.childId) record({ type: 'intent', rule: job.rule })
     let child = job.childId
+    const observation: Observation = {}
     try {
       await preview(ctx, {
-        ...(child ? { resume: child } : { request }), signal, shift: { target, deadline: s.deadline },
+        ...(child ? { resume: child } : { request }), signal, shift: { target, deadline,
+          watch: prior.watch && { get binding() { return binding(s) }, observation, retry: job.retry } },
         started(id) {
           if (!child) record({ type: 'child', childId: id })
           else ensure(child === id)
@@ -164,7 +187,7 @@ async function execute(ctx: Context, s: State, outer: AbortSignal, options: Opti
         },
         async afterCheckpoint(stage, id) {
           ensure(id === child)
-          record({ type: 'checkpoint', ...localCheckpoint(ctx.data, id, target, stage) })
+          record({ type: 'checkpoint', ...localCheckpoint(ctx.data, id, target, stage, job.retry) })
           await options.simulated?.afterCheckpoint?.(stage, id)
           signal.throwIfAborted()
         }
@@ -175,9 +198,13 @@ async function execute(ctx: Context, s: State, outer: AbortSignal, options: Opti
       if (!child) { record({ type: 'review', reason: 'preview_failed' }); break }
     }
     try {
+      if (observation.denial && !job.retry && !stopped()) {
+        record({ type: 'deferred', denial: await validateDenial(ctx, s, target) })
+        break
+      }
       if (await reconcile(ctx, s, index, target, record) !== 'running') continue
     } catch {
-      record({ type: 'review', reason: 'invalid_evidence' })
+      record({ type: 'review', reason: observation.failure ?? 'invalid_evidence' })
       break
     }
     if (stopped()) stop()
@@ -216,16 +243,26 @@ export async function runShift(paths: Paths, command: Start | Resume, options: O
         dir = allocate(root)
         s = { schema: 1, runId: basename(dir), mode, base, startedAt, deadline: startedAt + maxMinutes * 60_000,
           maxJobs, maxMinutes, rules, events: [] }
-        save(dir, s)
+        const admission = options.admission
+        ensure(!admission?.retry)
+        save(dir, s, admission?.watchId ? { type: 'watch', watchId: admission.watchId, until: admission.deadline, at: startedAt } : undefined)
       } else {
         dir = runPath(root, command.runId)
         s = load(dir)
-        const { status } = replay(s)
-        ensure(s.mode === mode && (status === 'running' || status === 'paused'))
+        const { status, watch, jobs: [job] } = replay(s)
+        const admission = options.admission, retry = admission?.retry
+        ensure(s.mode === mode && (retry ? status === 'deferred' : status === 'running' || status === 'paused'))
+        if (watch) ensure(watch.watchId === admission?.watchId && watch.until === admission.deadline)
         if (options.admission) ensure(s.maxJobs === 1 && s.base === options.admission.base && s.rules[0] === options.admission.rule &&
           s.deadline <= options.admission.deadline)
         cleanHead(paths.repo, s.base)
-        save(dir, s, { at: Date.now(), type: 'resumed' })
+        if (retry) {
+          ensure(watch && same(job.denial, retry.denial))
+          const { target } = targetFor(paths.repo, s.base, job.rule)
+          await validateDenial({ repo: paths.repo, data: dir, transport: offline }, s, target)
+          signal.throwIfAborted()
+          save(dir, s, { at: Date.now(), type: 'retry', attemptId: retry.attemptId })
+        } else save(dir, s, { at: Date.now(), type: 'resumed' })
       }
       options.started?.(s.runId)
       return execute({ repo: paths.repo, data: dir, transport: offline }, s, signal, options)

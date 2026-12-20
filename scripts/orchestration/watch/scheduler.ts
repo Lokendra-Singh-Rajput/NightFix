@@ -1,12 +1,13 @@
+import { randomUUID } from 'node:crypto'
 import { readdirSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { defineHarness } from '@future-agi/omega-sdk'
 import { allocate, directory, ensure, runPath, uuid } from '../../omega-tirion/storage.ts'
 import { cleanHead } from '../github/checkout.ts'
-import { local, reserve, supervise, type Local, type Paths } from './local.ts'
+import { local, review, supervise, type Local, type Paths } from './local.ts'
 import { observe } from './observe.ts'
-import { bounds, load, replay, save, type Change, type Start, type State } from './state.ts'
+import { bounds, load, replay, reserve, save, type Change, type Start, type State } from './state.ts'
 
 type Runtime = {
   now: () => number, monotonic: () => number, transport: typeof fetch,
@@ -70,13 +71,26 @@ async function schedule(root: string, s: State, processId: string, outer: AbortS
     try { record({ type: 'pulse' }) } catch { stop.abort() }
   }, 30_000)
   const live = () => !signal.aborted && now() >= view.last && now() < s.deadline
-  async function repair(fresh: boolean) {
+  async function repair(fresh: boolean, retryNow = false) {
     const result = await supervise(s, view.active!, fresh, worker, signal, now,
-      shiftId => record({ type: 'child', shiftId }))
-    if (result && !stop.signal.aborted) record({ type: 'outcome', result })
+      shiftId => record({ type: 'child', shiftId }), retryNow)
+    if (!result || stop.signal.aborted) return
+    if (result.status === 'deferred') record({ type: 'quota_denied', denial: result.denial })
+    else record({ type: 'outcome', result })
+  }
+  async function pending() {
+    const denial = view.active?.denial
+    if (!denial || view.active?.retry || stop.signal.aborted) return
+    const reason = denial.reset >= s.deadline ? 'outside_window' : !view.remaining ? 'invocation_cap' :
+      s.deadline - Math.max(now(), denial.reset) < reserve ? 'insufficient_time' : undefined
+    if (reason) record({ type: 'outcome', result: { ...review, reason } })
+    else if (now() >= denial.reset && live()) {
+      record({ type: 'quota_retry', attemptId: randomUUID() })
+      if (!stop.signal.aborted) await repair(false, true)
+    }
   }
   try {
-    if (view.active) await repair(false)
+    if (view.active && (!view.active.denial || view.active.retry)) await repair(false)
     while (live()) {
       if (now() >= view.next) {
         record({ type: 'poll' })
@@ -107,13 +121,16 @@ async function schedule(root: string, s: State, processId: string, outer: AbortS
           await repair(true)
         }
       }
-      // Never replay missed slots. A long child can make one poll due now.
-      const delay = Math.min(60_000, Math.min(view.next, s.deadline) - now())
+      await pending()
+      // Never replay missed slots. Quota resets don't move the network cursor.
+      const reset = view.active?.retry ? Infinity : view.active?.denial?.reset ?? Infinity
+      const delay = Math.min(60_000, Math.min(view.next, s.deadline, reset) - now())
       if (delay > 0 && live()) {
         try { await runtime.sleep(delay, signal) } catch (error) { if (!signal.aborted) throw error }
       }
     }
     ensure(!failed)
+    if (now() >= s.deadline) await pending()
     if (view.status === 'running') record({ type: now() >= s.deadline ? 'finished' : 'paused' })
     return s
   } finally { clearHeartbeat() }
@@ -141,7 +158,9 @@ export async function runWatch(paths: Paths, cmd: Command, options: Options = {}
     const agent = owner.defineAgentProcess({ name: 'night-scheduler', async main(ctx) {
       const signal = options.signal ? AbortSignal.any([ctx.signal, options.signal]) : ctx.signal
       const state = admit(root, cmd, options.simulated ? 'simulated' : 'actual', runtime.now())
-      if (!start) cleanHead(paths.repo, state.base)
+      // A deferred job rechecks the clean pin under the shift lock. A dirty
+      // checkout must stop that retry, not the remaining remote observations.
+      if (!start && !replay(state).active?.denial) cleanHead(paths.repo, state.base)
       return schedule(root, state, ctx.processId, signal, runtime, options)
     } })
     const result = await agent.start()

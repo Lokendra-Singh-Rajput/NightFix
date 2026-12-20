@@ -10,6 +10,8 @@ import { stages, StageStop, type Stage } from '../stages.ts'
 import { checkJournal, initial, save, validateCheckpoint, type WorkflowState } from '../state.ts'
 import { checkout, diagnose, local, restorePin, stage, type Pin } from './checkout.ts'
 import { diagnostic } from './diagnostic.ts'
+import { deferred, fork, retryPath, validateFork } from './deferred.ts'
+import type { Observation, Retry } from './quota.ts'
 import { sourceHash, testsHash } from './contract.ts'
 import { positive } from './scout.ts'
 import { current, performer, restore, scout } from './stages.ts'
@@ -56,11 +58,11 @@ function snapshot(dir: string) {
   return state as State
 }
 
-async function load(repo: string, dir: string, status: 'running' | 'local_verified' | 'review') {
+async function load(repo: string, dir: string, status: 'running' | 'local_verified' | 'review', suffix?: { taskId: string, prefix: number }) {
   const state = snapshot(dir)
   ensure(state.status === status)
   const request = state.requested
-  await checkJournal(dir, state, new FileOmegaDurableTaskJournalStore(join(dir, 'tools.jsonl')), versioned(request) ? generalized : graph)
+  await checkJournal(dir, state, new FileOmegaDurableTaskJournalStore(join(dir, 'tools.jsonl')), versioned(request) ? generalized : graph, suffix)
   const evidence = restore(repo, dir, state.evidence)
   if (versioned(request)) {
     ensure(same(request, restorePin(repo, request)) && (!evidence.target || same(evidence.target, request)))
@@ -88,21 +90,37 @@ function report(state: State, patchHash?: string) {
 
 // Called synchronously from the checkpoint barrier, after drive verified the
 // receipts. Full journal and artifact admission is still required on recovery.
-export function localCheckpoint(data: string, id: string, target: Pin, name: Stage) {
-  const state = snapshot(runPath(join(directory(data), 'github-repair'), id))
+export function localCheckpoint(data: string, id: string, target: Pin, name: Stage, retry?: Retry) {
+  const dir = runPath(join(directory(data), 'github-repair'), id)
+  const state = snapshot(retry ? retryPath(dir) : dir)
   ensure(state.status === 'running' && 'mode' in target.issue && same(state.requested, target) && state.completed.at(-1) === name)
   validateCheckpoint(state, generalized)
   const { runId, receiptHash } = state.evidence[name]!
   return { stage: name, stageId: runId, receiptHash, checkpointId: state.checkpoint!.id }
 }
 
+async function denied(repo: string, dir: string, expected: Pin, binding: string, retry?: Retry) {
+  const prior = snapshot(dir)
+  ensure(same(prior.requested, expected))
+  return { prior, ...await deferred(repo, dir, prior, expected, binding, generalized, undefined, retry) }
+}
+
+export async function inspectDenial(ctx: Context, id: string, expected: Pin, binding: string) {
+  const dir = runPath(join(directory(ctx.data), 'github-repair'), id)
+  return denied(ctx.repo, dir, expected, binding)
+}
+
 // A shift owns a private child namespace. Admit only the exact local v2 request, never
 // a report alone, a GitHub pin or a later recheck. A crash may precede report creation.
-export async function inspectLocal(ctx: Context, id: string, expected: Pin) {
-  const dir = runPath(join(directory(ctx.data), 'github-repair'), id)
+export async function inspectLocal(ctx: Context, id: string, expected: Pin, attempt?: { retry: Retry, binding: string }) {
+  const root = runPath(join(directory(ctx.data), 'github-repair'), id)
+  const original = attempt && await denied(ctx.repo, root, expected, attempt.binding, attempt.retry)
+  const dir = attempt ? retryPath(root) : root
   const status = JSON.parse(read(join(dir, 'state.json'))).status
   ensure(status === 'running' || status === 'local_verified' || status === 'review')
-  const { state, evidence } = await load(ctx.repo, dir, status)
+  const { state, evidence } = await load(ctx.repo, dir, status, attempt && original ?
+    { taskId: attempt.retry.attemptId, prefix: original.prior.completed.length } : undefined)
+  if (attempt && original) validateFork(dir, original.prior, state, attempt.retry, original.denial)
   ensure('mode' in expected.issue && same(state.requested, expected))
   let patchHash: string | undefined
   if (status === 'local_verified') {
@@ -121,14 +139,22 @@ export async function inspectLocal(ctx: Context, id: string, expected: Pin) {
 export async function preview({ repo, data, transport }: Context, options: {
   issue?: number, request?: Request, resume?: string, signal?: AbortSignal, started?: (id: string) => void,
   afterCheckpoint?: (stage: Stage, runId: string) => Promise<void>
-  shift?: { target: Pin, deadline: number }
+  shift?: { target: Pin, deadline: number, watch?: { binding: string, observation: Observation, retry?: Retry } }
 } = {}) {
   ensure([options.resume, options.request, options.issue].filter(x => x !== undefined).length <= 1)
   const requested = options.request ? await prepare({ repo, data, transport }, options.request, AbortSignal.timeout(90_000)) : options.issue ?? null
   return locked(data, options.resume, async dir => {
     ensure(!existsSync(join(dir, 'report.json')))
-    const s = options.resume ? (await load(repo, dir, 'running')).state : create(dir, requested)
-    const shift = options.shift
+    const shift = options.shift, watch = shift?.watch, retry = watch?.retry
+    let s: State
+    if (retry) {
+      ensure(options.resume && shift && watch && Date.now() >= retry.denial.reset && Date.now() < shift.deadline)
+      const original = await denied(repo, dir, shift.target, watch.binding)
+      ensure(same(original.link, retry.denial))
+      options.signal?.throwIfAborted()
+      s = fork(dir, original.prior, original.files, retry)
+      dir = retryPath(dir)
+    } else s = options.resume ? (await load(repo, dir, 'running')).state : create(dir, requested)
     if (shift) ensure('mode' in shift.target.issue && same(shift.target, s.requested))
     const workflow = versioned(s.requested) ? generalized : graph
     if (options.resume && versioned(s.requested)) await current(repo, s.requested, transport, AbortSignal.timeout(90_000))
@@ -142,17 +168,17 @@ export async function preview({ repo, data, transport }: Context, options: {
     const signal = options.signal ? AbortSignal.any([deadline, options.signal]) : deadline
     let patchHash: string | undefined
     try {
-      const perform = performer(s.requested ?? undefined, transport, expires)
+      const perform = performer(s.requested ?? undefined, transport, expires, watch?.observation)
       // Synchronous Git and Node checks can delay timer delivery. Gate each external
       // dispatch on wall time as well as the signal checked by drive().
       if (s.checkpoint?.phase !== 'finished') await drive(repo, dir, s, store, signal, options.afterCheckpoint,
         workflow, restore, (repo, dir, stage, links, signal, intent) =>
           perform(repo, dir, stage, links, signal, child => {
-            if (shift) ensure(Date.now() < shift.deadline)
+            if (shift) ensure(Date.now() < expires && (!retry || Date.now() >= retry.denial.reset))
             intent(child)
-          }))
+          }), retry?.attemptId)
       signal.throwIfAborted()
-      await checkJournal(dir, s, store, workflow)
+      await checkJournal(dir, s, store, workflow, retry && { taskId: retry.attemptId, prefix: stages.indexOf(retry.denial.role) })
       ensure(s.checkpoint?.phase === 'finished' && s.evidence.guardian)
       const verifiedHash = restore(repo, dir, s.evidence).patchHash
       signal.throwIfAborted()
@@ -163,6 +189,14 @@ export async function preview({ repo, data, transport }: Context, options: {
       // Preserve the last durable checkpoint on a shift shutdown. Admission still
       // rejects any outstanding dispatch or unverified native claim on resume.
       if (shift && options.signal?.aborted) throw error
+      if (shift && watch?.observation.denial && !signal.aborted && Date.now() < expires) {
+        if (!retry) {
+          save(dir, s)
+          await deferred(repo, dir, s, shift.target, watch.binding, workflow, watch.observation.denial)
+          return report(s)
+        }
+        watch.observation.failure = 'quota_repeated'
+      }
       s.status = error instanceof StageStop ? error.status : 'review'
     }
     save(dir, s, { type: 'finished' })

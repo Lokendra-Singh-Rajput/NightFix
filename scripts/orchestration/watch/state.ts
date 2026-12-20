@@ -2,6 +2,7 @@ import { basename, join } from 'node:path'
 import { isDeepStrictEqual as same } from 'node:util'
 import { atomic, ensure, hash, read, uuid } from '../../omega-tirion/storage.ts'
 import { omegaId } from '../../surgeon/handoff.ts'
+import { failures as workerFailures, maxWait, validateDeferred, type Deferred, type Failure, type Retry } from '../github/quota.ts'
 import { positive, sha } from '../github/scout.ts'
 import { candidates, type Mode } from '../shift/state.ts'
 import { stages, type Stage } from '../stages.ts'
@@ -9,19 +10,22 @@ import { failures, interval, pages, Rotation, type Observation } from './observe
 
 export type Rule = typeof candidates[number]['rule']
 export type Start = { action: 'start', base: string, minutes: number, maxRepairs: number }
+export const reserve = 17 * 60_000
 export type Outcome = {
+  reason?: Failure | 'invocation_cap' | 'outside_window' | 'insufficient_time' | 'invalid_evidence' | 'missing_child' | 'preview_failed'
   status: 'local_verified' | 'rejected' | 'review' | 'expired', patchHash: string | null, previewId: string | null,
   receipts: { stage: Stage, stageId: string, receiptHash: string, checkpointId: string }[]
 }
 export type Change = { type: 'segment', processId: string } | { type: 'poll' | 'pulse' | 'paused' | 'finished' | 'clock_error' } |
   { type: 'backoff', until: number } | { type: 'observed', result: Observation } |
   { type: 'planning' | 'empty' | 'plan_blocked' } | { type: 'intent', rule: Rule } | { type: 'child', shiftId: string } |
+  { type: 'quota_denied', denial: Deferred } | { type: 'quota_retry', attemptId: string } |
   { type: 'outcome', result: Outcome }
 export type Event = Change & { at: number, gap: boolean }
 export type State = Omit<Start, 'action'> & {
   schema: 1, runId: string, mode: Mode, startedAt: number, deadline: number, events: Event[]
 }
-export type Claim = { rule: Rule, at: number, shiftId?: string, outcome?: Outcome }
+export type Claim = { rule: Rule, at: number, shiftId?: string, denial?: Deferred, retry?: Retry, outcome?: Outcome }
 const id = (v: string) => typeof v === 'string' && uuid.test(v)
 const digest = (v: string) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v)
 function time(n: number) { positive(n); ensure(n <= 8.64e15) }
@@ -78,7 +82,11 @@ function validateObservation(o: Observation, rotation: Rotation) {
 
 function validateOutcome(o: Outcome, claim: Claim) {
   const { status, previewId, patchHash, receipts } = o
-  ensure(same(o, { status, previewId, patchHash, receipts }) && Array.isArray(receipts) && receipts.length <= stages.length)
+  const reason = o.reason
+  if (reason !== undefined) ensure(status === 'review' && [...workerFailures,
+    'invocation_cap', 'outside_window', 'insufficient_time', 'invalid_evidence', 'missing_child', 'preview_failed'].includes(reason))
+  if (claim.denial && !claim.retry) ensure(status === 'review' && reason)
+  ensure(same(o, { status, previewId, patchHash, receipts, ...(reason ? { reason } : {}) }) && Array.isArray(receipts) && receipts.length <= stages.length)
   ensure(['local_verified', 'rejected', 'review', 'expired'].includes(status) && (claim.shiftId || status === 'review'))
   ensure(previewId === null ? !receipts.length : claim.shiftId && id(previewId))
   ensure(status === 'local_verified' ? receipts.length === 5 && patchHash && digest(patchHash) : patchHash === null)
@@ -105,6 +113,9 @@ export function replay(s: State) {
   let last = startedAt, next = startedAt, polling = false, planning = false, slot = false, stopped = false
   const rotation = new Rotation(), claims: Claim[] = [], ids = new Set([runId])
   let active: Claim | undefined
+  // Reserve all three role calls on intent (even for a lost response), plus
+  // one extra call per retry. Never borrow from an already admitted repair.
+  let remaining = maxRepairs * 3
   for (const event of events) {
     const { type, at, gap } = event
     const stamp = { type, at, gap }
@@ -123,7 +134,7 @@ export function replay(s: State) {
       }
       case 'pulse': ensure(same(event, stamp)); break
       case 'poll':
-        ensure(!active && !planning && !polling && at >= next && at < deadline && same(event, stamp))
+        ensure((!active || (active.denial && !active.retry)) && !planning && !polling && at >= next && at < deadline && same(event, stamp))
         polling = true
         slot = false
         next = at + interval // reserve before the first GET, even on a lost response
@@ -137,7 +148,7 @@ export function replay(s: State) {
         ensure(polling && at <= deadline && same(event, { ...stamp, result: event.result }))
         validateObservation(event.result, rotation)
         polling = false
-        slot = !stopped && claims.length < maxRepairs
+        slot = !active && !stopped && remaining >= 3 && claims.length < maxRepairs
         break
       case 'planning':
         ensure(slot && !planning && !active && at < deadline && same(event, stamp))
@@ -154,6 +165,8 @@ export function replay(s: State) {
         ensure(planning && slot && !active && at < deadline && candidates.some(c => c.rule === event.rule) &&
           !claims.some(c => c.rule === event.rule) && same(event, { ...stamp, rule: event.rule }))
         planning = slot = false
+        ensure(remaining >= 3)
+        remaining -= 3
         active = { rule: event.rule, at }
         claims.push(active)
         break
@@ -162,6 +175,22 @@ export function replay(s: State) {
         ids.add(event.shiftId)
         active.shiftId = event.shiftId
         break
+      case 'quota_denied': {
+        const { denial } = event
+        validateDeferred(denial)
+        ensure(active?.shiftId && !active.denial && !polling && denial.reset <= at + maxWait && same(event, { ...stamp, denial }))
+        active.denial = denial
+        break
+      }
+      case 'quota_retry': {
+        const { attemptId } = event
+        ensure(active?.denial && !active.retry && !polling && id(attemptId) && !ids.has(attemptId) &&
+          remaining > 0 && at >= active.denial.reset && deadline - at >= 16 * 60_000 && same(event, { ...stamp, attemptId }))
+        ids.add(attemptId)
+        active.retry = { denial: active.denial, attemptId }
+        remaining--
+        break
+      }
       case 'outcome':
         ensure(active && same(event, { ...stamp, result: event.result }))
         validateOutcome(event.result, active)
@@ -178,7 +207,7 @@ export function replay(s: State) {
       default: ensure(false)
     }
   }
-  return { status, claims, active, next, last, rotation, slot, polling }
+  return { status, claims, active, next, last, rotation, slot, polling, remaining }
 }
 
 const limit = 8 * 1024 * 1024

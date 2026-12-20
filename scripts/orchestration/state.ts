@@ -86,7 +86,9 @@ export function validateCheckpoint(s: WorkflowState, workflow = graph) {
   }
 }
 
-function validateTimeline(s: WorkflowState, feedback: boolean) {
+type JournalScope = { denied: { role: Stage, dispatchId: string } } | { taskId: string, prefix: number }
+
+function validateTimeline(s: WorkflowState, feedback: boolean, scope?: JournalScope) {
   const expected: Omit<Event, 'at'>[] = [{ type: 'started' }]
   const count = Object.keys(s.evidence).length
   ensure(count === s.completed.length || count === s.completed.length + 1)
@@ -97,6 +99,12 @@ function validateTimeline(s: WorkflowState, feedback: boolean) {
     }
     expected.push({ type: 'verified', stage, childId })
     if (s.completed.includes(stage)) expected.push({ type: 'completed', stage, childId })
+  }
+  if (scope && 'denied' in scope) {
+    const { role, dispatchId } = scope.denied
+    ensure(s.status === 'running' && count === s.completed.length && stages[count] === role &&
+      uuid.test(dispatchId) && !Object.values(s.evidence).some(link => link.runId === dispatchId))
+    expected.push({ type: 'dispatch', stage: role, childId: dispatchId })
   }
   if (s.status === 'local_verified' || s.status === 'review') {
     ensure(s.timeline.at(-1)?.type === 'finished')
@@ -115,9 +123,10 @@ export async function reconcile(data: string, dir: string, s: State, store: File
   return restore(data, dir, s.evidence)
 }
 
-export async function checkJournal(dir: string, s: WorkflowState, store: FileOmegaDurableTaskJournalStore, workflow: typeof graph) {
+export async function checkJournal(dir: string, s: WorkflowState, store: FileOmegaDurableTaskJournalStore, workflow: typeof graph, scope?: JournalScope) {
   validateCheckpoint(s, workflow)
-  validateTimeline(s, workflow.id === 'nightfix-feedback-4d')
+  if (scope) ensure(workflow.id === 'nightfix-diagnostic-4c' && s.versions.schema === 2)
+  validateTimeline(s, workflow.id === 'nightfix-feedback-4d', scope)
   const raw = toolsText(dir)
   const records = await store.list()
   const review = s.status === 'review'
@@ -125,17 +134,26 @@ export async function checkJournal(dir: string, s: WorkflowState, store: FileOme
     ensure(same(s.completed, stages.slice(0, 4)) && same(Object.keys(s.evidence), s.completed) &&
       s.checkpoint?.phase === 'after_superstep' && hash(raw) === s.journalHash)
   }
-  ensure(records.length === Object.keys(s.evidence).length + Number(review), 'Unverified native claim')
-  for (const stage of stages.slice(0, records.length)) {
+  const denied = scope && 'denied' in scope ? scope.denied.role : undefined
+  const retry = scope && 'taskId' in scope ? scope : undefined
+  const prefix = retry?.prefix ?? 0
+  if (scope) ensure(hash(raw) === s.journalHash && raw.endsWith('\n'))
+  ensure(records.length + prefix === Object.keys(s.evidence).length + Number(review || !!denied), 'Unverified native claim')
+  for (const stage of stages.slice(prefix, prefix + records.length)) {
     const matches = records.filter(r => r.metadata?.workflowNodeId === stage)
     ensure(matches.length === 1)
     const [record] = matches
     const input = record.input
-    ensure(record.taskId === s.runId && input && typeof input === 'object' && !Array.isArray(input) &&
+    ensure(record.taskId === (retry?.taskId ?? s.runId) && input && typeof input === 'object' && !Array.isArray(input) &&
       input.workflowId === workflow.id && input.lineage === s.checkpoint!.state.toolJournalRunId &&
       input.nodeId === stage && input.name === stage && input.superstep === stages.indexOf(stage) + 1 && input.attempt === 1)
     // Omega runs the receipt-only (readOnly) handler without appending a second outcome.
     // A completed checkpoint may therefore still have a started claim, but only across a resume.
+    if (denied === stage) {
+      ensure(record.status === 'failed' && record.result === undefined && record.error === 'Tool returned an error.' &&
+        !record.metadata?.workflowToolNodePause)
+      continue
+    }
     if (review && stage === 'guardian') {
       ensure(record.status === 'failed' && record.result === undefined)
       continue
