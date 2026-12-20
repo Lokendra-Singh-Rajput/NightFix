@@ -30,7 +30,8 @@ export async function deferred(repo: string, dir: string, state: WorkflowState, 
   const expected = ['omega', 'state.json', 'tools.jsonl', ...files]
   if (!creating) expected.push('deferred.json')
   if (retry) expected.push('retry')
-  ensure(same(readdirSync(directory(dir)).sort(), expected.sort()))
+  const entries = new Set(readdirSync(directory(dir)))
+  ensure(entries.size === expected.length && expected.every(name => entries.has(name)))
   const receipt = JSON.stringify({ code: 'quota_denied', binding, denial, previewId: state.runId,
     checkpointId: state.checkpoint!.id, stateHash: hash(read(join(dir, 'state.json'))), journalHash: state.journalHash,
     pinHash: hash(JSON.stringify(target)), parent: state.evidence[state.completed.at(-1)!]!.receiptHash }) + '\n'
