@@ -136,11 +136,13 @@ export async function preview({ repo, data, transport }: Context, options: {
     const store = new FileOmegaDurableTaskJournalStore(join(dir, 'tools.jsonl'))
     save(dir, s, { type: options.resume ? 'resumed' : 'started' })
     options.started?.(s.runId)
-    const deadline = AbortSignal.timeout(versioned(s.requested) ? 960_000 : 600_000)
+    const budget = versioned(s.requested) ? 960_000 : 600_000
+    const expires = Math.min(shift?.deadline ?? Infinity, Date.now() + budget)
+    const deadline = AbortSignal.timeout(budget)
     const signal = options.signal ? AbortSignal.any([deadline, options.signal]) : deadline
     let patchHash: string | undefined
     try {
-      const perform = performer(s.requested ?? undefined, transport)
+      const perform = performer(s.requested ?? undefined, transport, expires)
       // Synchronous Git and Node checks can delay timer delivery. Gate each external
       // dispatch on wall time as well as the signal checked by drive().
       if (s.checkpoint?.phase !== 'finished') await drive(repo, dir, s, store, signal, options.afterCheckpoint,
@@ -152,7 +154,10 @@ export async function preview({ repo, data, transport }: Context, options: {
       signal.throwIfAborted()
       await checkJournal(dir, s, store, workflow)
       ensure(s.checkpoint?.phase === 'finished' && s.evidence.guardian)
-      patchHash = restore(repo, dir, s.evidence).patchHash
+      const verifiedHash = restore(repo, dir, s.evidence).patchHash
+      signal.throwIfAborted()
+      ensure(Date.now() < expires)
+      patchHash = verifiedHash
       s.status = 'local_verified'
     } catch (error) {
       // Preserve the last durable checkpoint on a shift shutdown. Admission still

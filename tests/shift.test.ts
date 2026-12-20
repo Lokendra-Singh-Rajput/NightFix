@@ -21,13 +21,29 @@ function seal(file: string, edit: (s: any) => void) {
   writeFileSync(file, JSON.stringify({ ...s, checksum: hash(JSON.stringify(s)) }) + '\n')
 }
 
-// Guardian sees only the anchor and generated regression, never this suite.
-function fixture(t: test.TestContext) {
+// Guardian sees a tiny project, never this suite.
+function fixture(t: test.TestContext, barrier?: 'skip' | 'cancel') {
   const root = mkdtempSync(join(tmpdir(), 'nightfix-shift-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const repo = join(root, 'repo'), data = join(root, 'private')
   mkdirSync(join(repo, 'scripts/omega-tirion'), { recursive: true })
   mkdirSync(join(repo, 'tests'))
+  const ready = join(root, 'ready'), release = join(root, 'release'), acknowledged = join(root, 'acknowledged')
+  if (barrier) writeFileSync(join(repo, 'tests/barrier.test.ts'), `
+    import test from 'node:test'
+    import { existsSync, writeFileSync } from 'node:fs'
+    import { setTimeout as wait } from 'node:timers/promises'
+    test('wait for the supervising event loop', async t => {
+      const limit = Date.now() + 10_000
+      writeFileSync(${JSON.stringify(ready)}, process.cwd())
+      while (!existsSync(${JSON.stringify(release)})) {
+        if (Date.now() >= limit) throw new Error('No response')
+        await wait(10)
+      }
+      writeFileSync(${JSON.stringify(acknowledged)}, 'ok')
+      ${barrier === 'skip' ? "t.skip('private-reason')" : ''}
+    })
+  `)
   for (const file of [anchor, 'scripts/omega-tirion/storage.ts', 'scripts/omega-tirion/fixture.ts',
     'scripts/omega-tirion/evidence.ts', 'package.json', 'tsconfig.json']) writeFileSync(join(repo, file), text(file))
   const original = reviewedBase(text(source))
@@ -72,7 +88,7 @@ test("diagnostic boundary", () => {
   const state = (id: string) => join(dir(id), 'state.json')
   const child = (id: string, childId: string) => join(dir(id), 'github-repair', childId)
   t.after(() => assert.deepEqual(network, []))
-  return { paths: { repo, data }, cmd, calls, control, dir, state, child, git }
+  return { paths: { repo, data }, cmd, calls, control, dir, state, child, git, ready, release, acknowledged }
 }
 
 test('only explicit bounded local start or UUID resume can dispatch', () => {
@@ -98,6 +114,15 @@ test('read-only five-rule plan, stale and dirty bases never dispatch or create d
   await assert.rejects(plan(paths, cmd.base))
   await assert.rejects(runShift(paths, cmd, { simulated: {} }))
   assert.equal(existsSync(paths.data), false)
+  assert.deepEqual(calls, [])
+})
+
+test('supervisor admission under the lock cannot substitute a rule or exceed its outer deadline', async t => {
+  const { paths, cmd, calls } = fixture(t)
+  for (const admission of [{ base: cmd.base, rule: '403' as const, deadline: Date.now() + 180_000 },
+    { base: cmd.base, rule: '401' as const, deadline: Date.now() + 10_000 }]) {
+    await assert.rejects(runShift(paths, { ...cmd, maxJobs: 1 }, { admission, simulated: {} }))
+  }
   assert.deepEqual(calls, [])
 })
 
@@ -168,6 +193,38 @@ test('exclusive Omega queue, cancelled checkpoint, resumed sequential repairs an
   assert.equal(next.pending, 2)
   assert.equal(calls.length, 6)
 })
+
+for (const mode of ['skip', 'cancel'] as const) {
+  test(`local Guardian yields during the real isolated suite; ${mode} cannot produce a green receipt`, async t => {
+    const { paths, cmd, calls, child, ready, release, acknowledged } = fixture(t, mode)
+    const controller = new AbortController()
+    let checkout = ''
+    const timer = setInterval(() => {
+      if (!existsSync(ready)) return
+      checkout = text(ready)
+      if (!checkout) return
+      clearInterval(timer)
+      writeFileSync(release, 'continue')
+      if (mode === 'cancel') controller.abort()
+    }, 10)
+    try {
+      const result = await runShift(paths, { ...cmd, maxJobs: 1 }, { simulated: {}, signal: controller.signal })
+      assert.ok(checkout)
+      assert.equal(existsSync(checkout), false)
+      if (mode === 'skip') {
+        assert.equal(text(acknowledged), 'ok') // impossible if the parent blocked through suite exit
+        assert.equal(result.jobs[0].status, 'rejected')
+      } else assert.ok(controller.signal.aborted && ['paused', 'review'].includes(result.status))
+      assert.deepEqual(calls, ['401:detective', '401:reproducer', '401:surgeon'])
+      assert.equal(result.verified, 0)
+      assert.equal(result.jobs[0].checkpoints.length, 4)
+      assert.equal(result.jobs[0].patchHash, undefined)
+      const root = child(result.runId, result.jobs[0].childId!)
+      for (const file of ['guardian.json', 'repair.diff']) assert.equal(existsSync(join(root, file)), false)
+      assert.doesNotMatch(text(join(root, 'tools.jsonl')), /private-reason|nightfix-main-/)
+    } finally { clearInterval(timer) }
+  })
+}
 
 test('lost outcome and interrupted native dispatch cannot be replayed', async t => {
   const { paths, cmd, calls, control, child, state } = fixture(t)

@@ -172,7 +172,7 @@ export function restore(repo: string, dir: string, links: Links) {
   return { target, test, edited, patchHash, tree }
 }
 
-export function performer(issue: number | Pin | undefined, transport: typeof fetch) {
+export function performer(issue: number | Pin | undefined, transport: typeof fetch, deadline = Infinity) {
   return async (repo: string, dir: string, name: Stage, links: Links, signal: AbortSignal, intent: (id: string) => void) => {
     const { target, test, edited } = restore(repo, dir, links)
     const runId = randomUUID()
@@ -194,14 +194,24 @@ export function performer(issue: number | Pin | undefined, transport: typeof fet
         checkout(repo, target, root => diagnose(root, id))
         result = { observed: contract(id).actual }
       } else if (name === 'guardian') {
-        result = await guardianProcess(async (_root, processId) => {
-          if (typeof id !== 'number') await current(repo, target, transport, signal)
-          const { diff, tree, patchHash, tests } = stage(repo, target, test, edited, true)
-          if (typeof id !== 'number') await current(repo, target, transport, signal)
-          signal.throwIfAborted()
-          atomic(join(dir, 'repair.diff'), diff)
-          return { ...green(id, test, edited), ...guardianHashes(repo, target, edited), processId, tests, build: 'passed', tree, patchHash }
+        const { diff, facts } = await guardianProcess(async (_root, processId, processSignal) => {
+          const active = AbortSignal.any([signal, processSignal])
+          if (typeof id !== 'number') await current(repo, target, transport, active)
+          active.throwIfAborted()
+          ensure(Date.now() < deadline)
+          const checked = 'mode' in target.issue ? await stage(repo, target, test, edited, active)
+            : stage(repo, target, test, edited, true)
+          active.throwIfAborted()
+          if (typeof id !== 'number') await current(repo, target, transport, active)
+          const { diff, tree, patchHash, tests } = checked
+          const facts = { ...green(id, test, edited), ...guardianHashes(repo, target, edited), processId, tests, build: 'passed', tree, patchHash }
+          active.throwIfAborted()
+          return { diff, facts }
         })
+        signal.throwIfAborted()
+        ensure(Date.now() < deadline)
+        atomic(join(dir, 'repair.diff'), diff)
+        result = facts
       } else {
         const original = checkout(repo, target, (root, original) => {
           if (name === 'detective') diagnose(root, id)

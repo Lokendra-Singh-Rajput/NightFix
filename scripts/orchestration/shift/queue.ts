@@ -1,5 +1,6 @@
 import { lstatSync, readdirSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import { setImmediate as yieldToTimers } from 'node:timers/promises'
 import { defineHarness } from '@future-agi/omega-sdk'
 import { allocate, DemoFailure, directory, ensure, runPath, uuid } from '../../omega-tirion/storage.ts'
 import { cleanHead, local, type Pin } from '../github/checkout.ts'
@@ -13,6 +14,7 @@ type Start = Limits & { action: 'start', local: true, base: string }
 type Resume = { action: 'resume', runId: string }
 type Options = {
   signal?: AbortSignal, started?: (id: string) => void,
+  admission?: { base: string, rule: State['rules'][number], deadline: number },
   simulated?: { afterCheckpoint?: (stage: Stage, childId: string) => Promise<void> }
 }
 const offline: typeof fetch = async () => { throw new Error('No shift transport') }
@@ -49,6 +51,9 @@ async function select(paths: Paths, base: string, maxJobs: number, mode: Mode, s
   }
   const rules: State['rules'] = []
   for (const { rule, input } of candidates) {
+    // Local prepare is synchronous despite its Promise. Don't chain up to five
+    // checkout/diagnosis probes without servicing heartbeats and cancellation.
+    await yieldToTimers()
     signal.throwIfAborted()
     if (claimed.has(rule)) continue
     try {
@@ -63,9 +68,10 @@ async function select(paths: Paths, base: string, maxJobs: number, mode: Mode, s
   return rules
 }
 
-export async function plan(paths: Paths, expected?: string) {
+export async function plan(paths: Paths, expected?: string, outer?: AbortSignal) {
   const base = cleanHead(paths.repo, expected)
-  const rules = await select(paths, base, 5, 'actual', AbortSignal.timeout(90_000))
+  const limit = AbortSignal.timeout(90_000)
+  const rules = await select(paths, base, 5, 'actual', outer ? AbortSignal.any([outer, limit]) : limit)
   return { status: 'plan', scope: 'local', base, rules, modelCalls: 0, remoteSonar: 'unverified' }
 }
 
@@ -102,6 +108,21 @@ async function reconcile(ctx: Context, s: State, index: number, target: Pin, rec
   else if (state.status === 'review') record({ type: 'rejected' })
   else ensure(state.status === 'running')
   return state.status
+}
+
+// Read-only admission for a supervising watch. A terminal result must still
+// match its native journal, receipts and reconstructed diff. Only runShift
+// under the shift lock may actually commit a missing checkpoint or resume.
+export async function inspectSingle(paths: Paths, id: string) {
+  const data = runPath(join(directory(paths.data), 'shifts'), id)
+  const s = load(data)
+  ensure(s.mode === 'actual' && s.maxJobs === 1)
+  const { jobs: [job], status } = replay(s)
+  if (status === 'drained' || job.status === 'in_progress') {
+    const { target } = targetFor(paths.repo, s.base, job.rule)
+    await reconcile({ repo: paths.repo, data, transport: offline }, s, 0, target, () => {})
+  }
+  return summary(s, false)
 }
 
 async function execute(ctx: Context, s: State, outer: AbortSignal, options: Options) {
@@ -186,6 +207,12 @@ export async function runShift(paths: Paths, command: Start | Resume, options: O
         const { base, maxJobs, maxMinutes } = command
         const rules = await select(paths, base, maxJobs, mode, signal)
         ensure(rules.length, 'Queue empty')
+        // A watch planned outside this lock. Never substitute a newly selected job.
+        if (options.admission) {
+          signal.throwIfAborted()
+          ensure(maxJobs === 1 && base === options.admission.base && rules[0] === options.admission.rule &&
+            startedAt + maxMinutes * 60_000 <= options.admission.deadline && Date.now() < options.admission.deadline)
+        }
         dir = allocate(root)
         s = { schema: 1, runId: basename(dir), mode, base, startedAt, deadline: startedAt + maxMinutes * 60_000,
           maxJobs, maxMinutes, rules, events: [] }
@@ -195,6 +222,8 @@ export async function runShift(paths: Paths, command: Start | Resume, options: O
         s = load(dir)
         const { status } = replay(s)
         ensure(s.mode === mode && (status === 'running' || status === 'paused'))
+        if (options.admission) ensure(s.maxJobs === 1 && s.base === options.admission.base && s.rules[0] === options.admission.rule &&
+          s.deadline <= options.admission.deadline)
         cleanHead(paths.repo, s.base)
         save(dir, s, { at: Date.now(), type: 'resumed' })
       }

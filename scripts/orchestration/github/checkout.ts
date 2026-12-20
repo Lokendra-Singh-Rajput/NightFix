@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,13 +9,40 @@ import { positive, sha, type Selection } from './scout.ts'
 
 export type Pin = { issue: Selection, base: string, tree: string, blob: string, testsBlob: string }
 
-function command(cwd: string, program: string, args: string[], extra = {}, status = 0, timeout = 120_000) {
-  const result = spawnSync(program, args, { cwd, encoding: 'utf8', timeout, killSignal: 'SIGKILL',
+function isolated(cwd: string, extra: object) {
+  return { cwd, encoding: 'utf8' as const,
     maxBuffer: 4 * 1024 * 1024, env: { PATH: process.env.PATH, HOME: cwd, TMPDIR: realpathSync(tmpdir()), npm_config_offline: 'true',
       GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_NO_LAZY_FETCH: '1',
-      GIT_NO_REPLACE_OBJECTS: '1', GIT_TERMINAL_PROMPT: '0', ...extra } })
+      GIT_NO_REPLACE_OBJECTS: '1', GIT_TERMINAL_PROMPT: '0', ...extra } }
+}
+
+function command(cwd: string, program: string, args: string[], extra = {}, status = 0, timeout = 120_000) {
+  const result = spawnSync(program, args, { ...isolated(cwd, extra), timeout, killSignal: 'SIGKILL' })
   ensure(!result.error && !result.signal && result.status === status, `Isolated ${program} failed (${result.status})`)
   return result.stdout
+}
+
+// execFile's signal option can reject before the child has closed. Keep ownership
+// of the checkout through close, and never propagate command output on failure.
+async function checkedCommand(signal: AbortSignal, cwd: string, program: string, args: string[], extra = {}, timeout = 120_000) {
+  signal.throwIfAborted()
+  const output = await new Promise<string>((resolve, reject) => {
+    const child = execFile(program, args, { ...isolated(cwd, extra), timeout, killSignal: 'SIGKILL' }, (error, stdout) => {
+      clearTimeout(force)
+      signal.removeEventListener('abort', cancel)
+      if (error || signal.aborted) reject(new Error('Isolated verification stopped'))
+      else resolve(stdout)
+    })
+    let force: NodeJS.Timeout | undefined
+    function cancel() {
+      // Give the test runner/npm a chance to shut down their own children.
+      child.kill('SIGTERM')
+      force = setTimeout(() => child.kill('SIGKILL'), 2_000)
+    }
+    signal.addEventListener('abort', cancel, { once: true })
+  })
+  signal.throwIfAborted()
+  return output
 }
 
 export function cleanHead(repo: string, expected?: string) {
@@ -74,6 +101,8 @@ export function originalSource(repo: string, p: Pin) {
 export function checkout<T>(repo: string, p: Pin, action: (root: string, original: string, git: (...args: string[]) => string) => T) {
   ensure(same(pin(repo, p.issue, p.base, p.tree), p))
   const root = mkdtempSync(join(tmpdir(), 'nightfix-main-'))
+  const cleanup = () => rmSync(root, { recursive: true, force: true })
+  let result: T
   try {
     const objects = command(repo, 'git', ['rev-parse', '--path-format=absolute', '--git-path', 'objects']).trim()
     const git = (...args: string[]) => command(root, 'git', args, { GIT_ALTERNATE_OBJECT_DIRECTORIES: objects })
@@ -86,8 +115,14 @@ export function checkout<T>(repo: string, p: Pin, action: (root: string, origina
     validateBase(original, read(join(root, anchor)), p.issue.caseId)
     ensure(!existsSync(join(root, contract(p.issue.caseId).regression)))
     symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'dir')
-    return action(root, original, git)
-  } finally { rmSync(root, { recursive: true, force: true }) }
+    result = action(root, original, git)
+  } catch (error) {
+    cleanup()
+    throw error
+  }
+  if (result instanceof Promise) return result.finally(cleanup) as T
+  cleanup()
+  return result
 }
 
 function node(root: string, args: string[], status = 0) {
@@ -141,15 +176,20 @@ export function repair(root: string, original: string, id: CaseId, test: string,
   return fixed
 }
 
+type Previous = { tree: string, source: string }
+type Staged = { diff: string, tests: number, tree: string, patchHash: string, files: { path: string, content: string }[] }
+
 // Reconstruct the approved index even for publication; never publish a saved working directory.
-export function stage(repo: string, p: Pin, test: string, edit: string, verify = false,
-  previous?: { tree: string, source: string }) {
+// Only the local Guardian supplies a signal for supervised, asynchronous project checks.
+export function stage(repo: string, p: Pin, test: string, edit: string, verify: AbortSignal): Promise<Staged>
+export function stage(repo: string, p: Pin, test: string, edit: string, verify?: boolean, previous?: Previous): Staged
+export function stage(repo: string, p: Pin, test: string, edit: string, verify: boolean | AbortSignal = false,
+  previous?: Previous) {
   return checkout(repo, p, (root, original, git) => {
     const id = p.issue.caseId
     const { regression: path } = contract(id)
     validateTest(id, test)
     const fixed = validateEdit(original, edit, id)
-    let tests = 0
     if (verify) {
       regression(root, id, test, true)
       repair(root, original, id, test, edit)
@@ -159,36 +199,55 @@ export function stage(repo: string, p: Pin, test: string, edit: string, verify =
       ensure(suite.includes(anchor) && suite.includes(path))
       // The full suite includes recovery and queue integration tests that can take nearly four minutes.
       const suiteTimeoutMs = 6 * 60_000
-      const tap = command(root, process.execPath, ['--test', '--test-reporter=tap', ...suite], {}, 0, suiteTimeoutMs)
-      tests = totals(tap, 0)
-      ensure(tests >= suite.length && /^ok \d+ - diagnostic boundary$/m.test(tap))
-      command(root, 'npm', ['run', 'build'], { npm_config_logs_max: '0', npm_config_update_notifier: 'false', npm_config_cache: join(root, '.git/npm') })
-    } else {
-      writeFileSync(join(root, source), fixed)
-      writeFileSync(join(root, path), test, { flag: 'wx' })
+      const args = ['--test', '--test-reporter=tap', ...suite]
+      const build: [string, string[], object] = ['npm', ['run', 'build'], {
+        npm_config_logs_max: '0', npm_config_update_notifier: 'false', npm_config_cache: join(root, '.git/npm') }]
+      function passed(tap: string) {
+        const tests = totals(tap, 0)
+        ensure(tests >= suite.length && /^ok \d+ - diagnostic boundary$/m.test(tap))
+        return tests
+      }
+      if (verify !== true) {
+        const signal = verify
+        return checkedCommand(signal, root, process.execPath, args, {}, suiteTimeoutMs).then(async tap => {
+          const tests = passed(tap)
+          await checkedCommand(signal, root, ...build)
+          signal.throwIfAborted()
+          return finish(tests)
+        })
+      }
+      const tests = passed(command(root, process.execPath, args, {}, 0, suiteTimeoutMs))
+      command(root, ...build)
+      return finish(tests)
     }
-    ensure(read(join(root, source)) === fixed && read(join(root, path)) === test)
-    git('add', '--', source, path)
-    git('diff', '--cached', '--check', p.tree)
-    ensure(!git('diff', '--name-only'), 'Tracked files changed')
-    const extra = git('ls-files', '--others', '--exclude-standard', '--exclude=node_modules')
-    ensure(!extra, 'Unexpected project files')
-    ensure(git('diff', '--cached', '--name-status', p.tree) === `M\t${source}\nA\t${path}\n`)
-    ensure(git('show', `:${source}`) === fixed && git('show', `:${path}`) === test)
-    const tree = git('write-tree').trim()
-    sha(tree)
-    let from = p.tree
-    if (previous) {
-      // Recreate the approved parent in this disposable object store, never the developer index.
-      writeFileSync(join(root, source), previous.source)
-      git('add', '--', source)
-      from = git('write-tree').trim()
-      ensure(from === previous.tree && git('diff', '--name-status', from, tree) === `M\t${source}\n`)
-      git('diff', '--check', from, tree)
+    writeFileSync(join(root, source), fixed)
+    writeFileSync(join(root, path), test, { flag: 'wx' })
+    return finish(0)
+
+    function finish(tests: number) {
+      ensure(read(join(root, source)) === fixed && read(join(root, path)) === test)
+      git('add', '--', source, path)
+      git('diff', '--cached', '--check', p.tree)
+      ensure(!git('diff', '--name-only'), 'Tracked files changed')
+      const extra = git('ls-files', '--others', '--exclude-standard', '--exclude=node_modules')
+      ensure(!extra, 'Unexpected project files')
+      ensure(git('diff', '--cached', '--name-status', p.tree) === `M\t${source}\nA\t${path}\n`)
+      ensure(git('show', `:${source}`) === fixed && git('show', `:${path}`) === test)
+      const tree = git('write-tree').trim()
+      sha(tree)
+      let from = p.tree
+      if (previous) {
+        // Recreate the approved parent in this disposable object store, never the developer index.
+        writeFileSync(join(root, source), previous.source)
+        git('add', '--', source)
+        from = git('write-tree').trim()
+        ensure(from === previous.tree && git('diff', '--name-status', from, tree) === `M\t${source}\n`)
+        git('diff', '--check', from, tree)
+      }
+      const diff = previous ? git('diff', '--full-index', '--no-color', '--no-ext-diff', from, tree)
+        : git('diff', '--cached', '--full-index', '--no-color', '--no-ext-diff', p.tree)
+      ensure(diff.length > 0 && diff.length < 8192)
+      return { diff, tests, tree, patchHash: hash(diff), files: [{ path: source, content: fixed }, { path, content: test }] }
     }
-    const diff = previous ? git('diff', '--full-index', '--no-color', '--no-ext-diff', from, tree)
-      : git('diff', '--cached', '--full-index', '--no-color', '--no-ext-diff', p.tree)
-    ensure(diff.length > 0 && diff.length < 8192)
-    return { diff, tests, tree, patchHash: hash(diff), files: [{ path: source, content: fixed }, { path, content: test }] }
   })
 }
