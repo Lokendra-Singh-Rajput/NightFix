@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, lstatSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { isDeepStrictEqual as same } from 'node:util'
 import { defineWorkflow, FileOmegaDurableTaskJournalStore, toolStep } from '@future-agi/omega-core'
@@ -7,7 +7,7 @@ import { allocate, atomic, directory, ensure, hash, read, runPath } from '../../
 import { repository } from '../../scout/github.ts'
 import { drive } from '../index.ts'
 import { stages, StageStop, type Stage } from '../stages.ts'
-import { checkJournal, initial, save, type WorkflowState } from '../state.ts'
+import { checkJournal, initial, save, validateCheckpoint, type WorkflowState } from '../state.ts'
 import { checkout, diagnose, local, restorePin, stage, type Pin } from './checkout.ts'
 import { diagnostic } from './diagnostic.ts'
 import { sourceHash, testsHash } from './contract.ts'
@@ -45,15 +45,21 @@ function create(dir: string, requested: State['requested']): State {
   return { ...state, versions: { ...state.versions, sourceHash: hash(sourceHash + testsHash) }, requested }
 }
 
-async function load(repo: string, dir: string, status: 'running' | 'local_verified' | 'review') {
+function snapshot(dir: string) {
   const raw = read(join(dir, 'state.json'))
   const { checksum, ...state } = JSON.parse(raw)
   const expected = create(dir, state.requested)
   ensure(checksum === hash(JSON.stringify(state)) && raw === JSON.stringify({ ...state, checksum }) + '\n')
   const requiredKeys = [...Object.keys(expected), 'checkpoint', 'workflowRunId']
-  ensure(state.runId === basename(dir) && same(state.versions, expected.versions) && state.status === status &&
+  ensure(state.runId === basename(dir) && same(state.versions, expected.versions) &&
     Object.keys(state).length === requiredKeys.length && requiredKeys.every(key => Object.hasOwn(state, key)))
-  const request = expected.requested
+  return state as State
+}
+
+async function load(repo: string, dir: string, status: 'running' | 'local_verified' | 'review') {
+  const state = snapshot(dir)
+  ensure(state.status === status)
+  const request = state.requested
   await checkJournal(dir, state, new FileOmegaDurableTaskJournalStore(join(dir, 'tools.jsonl')), versioned(request) ? generalized : graph)
   const evidence = restore(repo, dir, state.evidence)
   if (versioned(request)) {
@@ -61,7 +67,7 @@ async function load(repo: string, dir: string, status: 'running' | 'local_verifi
   } else if (evidence.target) {
     ensure(typeof evidence.target.issue.caseId === 'number' && (request === null || evidence.target.issue.number === request))
   }
-  return { state: state as State, evidence }
+  return { state, evidence }
 }
 
 async function locked<T>(data: string, id: string | undefined, operation: (dir: string) => Promise<T>) {
@@ -80,15 +86,50 @@ function report(state: State, patchHash?: string) {
     evidence: state.evidence, remoteSonar: 'unverified' }
 }
 
+// Called synchronously from the checkpoint barrier, after drive verified the
+// receipts. Full journal and artifact admission is still required on recovery.
+export function localCheckpoint(data: string, id: string, target: Pin, name: Stage) {
+  const state = snapshot(runPath(join(directory(data), 'github-repair'), id))
+  ensure(state.status === 'running' && 'mode' in target.issue && same(state.requested, target) && state.completed.at(-1) === name)
+  validateCheckpoint(state, generalized)
+  const { runId, receiptHash } = state.evidence[name]!
+  return { stage: name, stageId: runId, receiptHash, checkpointId: state.checkpoint!.id }
+}
+
+// A shift owns a private child namespace. Admit only the exact local v2 request, never
+// a report alone, a GitHub pin or a later recheck. A crash may precede report creation.
+export async function inspectLocal(ctx: Context, id: string, expected: Pin) {
+  const dir = runPath(join(directory(ctx.data), 'github-repair'), id)
+  const status = JSON.parse(read(join(dir, 'state.json'))).status
+  ensure(status === 'running' || status === 'local_verified' || status === 'review')
+  const { state, evidence } = await load(ctx.repo, dir, status)
+  ensure('mode' in expected.issue && same(state.requested, expected))
+  let patchHash: string | undefined
+  if (status === 'local_verified') {
+    ensure(state.checkpoint?.phase === 'finished' && state.evidence.guardian && evidence.target)
+    const rebuilt = stage(ctx.repo, expected, evidence.test, evidence.edited)
+    ensure(rebuilt.tree === evidence.tree && rebuilt.patchHash === evidence.patchHash)
+    patchHash = rebuilt.patchHash
+  }
+  const path = join(dir, 'report.json')
+  if (lstatSync(path, { throwIfNoEntry: false })) {
+    ensure(status !== 'running' && read(path) === JSON.stringify(report(state, patchHash)) + '\n')
+  }
+  return { state, patchHash }
+}
+
 export async function preview({ repo, data, transport }: Context, options: {
   issue?: number, request?: Request, resume?: string, signal?: AbortSignal, started?: (id: string) => void,
   afterCheckpoint?: (stage: Stage, runId: string) => Promise<void>
+  shift?: { target: Pin, deadline: number }
 } = {}) {
   ensure([options.resume, options.request, options.issue].filter(x => x !== undefined).length <= 1)
   const requested = options.request ? await prepare({ repo, data, transport }, options.request, AbortSignal.timeout(90_000)) : options.issue ?? null
   return locked(data, options.resume, async dir => {
     ensure(!existsSync(join(dir, 'report.json')))
     const s = options.resume ? (await load(repo, dir, 'running')).state : create(dir, requested)
+    const shift = options.shift
+    if (shift) ensure('mode' in shift.target.issue && same(shift.target, s.requested))
     const workflow = versioned(s.requested) ? generalized : graph
     if (options.resume && versioned(s.requested)) await current(repo, s.requested, transport, AbortSignal.timeout(90_000))
     if (!options.resume && versioned(s.requested)) atomic(join(dir, 'tools.jsonl'), '')
@@ -99,14 +140,24 @@ export async function preview({ repo, data, transport }: Context, options: {
     const signal = options.signal ? AbortSignal.any([deadline, options.signal]) : deadline
     let patchHash: string | undefined
     try {
+      const perform = performer(s.requested ?? undefined, transport)
+      // Synchronous Git and Node checks can delay timer delivery. Gate each external
+      // dispatch on wall time as well as the signal checked by drive().
       if (s.checkpoint?.phase !== 'finished') await drive(repo, dir, s, store, signal, options.afterCheckpoint,
-        workflow, restore, performer(s.requested ?? undefined, transport))
+        workflow, restore, (repo, dir, stage, links, signal, intent) =>
+          perform(repo, dir, stage, links, signal, child => {
+            if (shift) ensure(Date.now() < shift.deadline)
+            intent(child)
+          }))
       signal.throwIfAborted()
       await checkJournal(dir, s, store, workflow)
       ensure(s.checkpoint?.phase === 'finished' && s.evidence.guardian)
       patchHash = restore(repo, dir, s.evidence).patchHash
       s.status = 'local_verified'
     } catch (error) {
+      // Preserve the last durable checkpoint on a shift shutdown. Admission still
+      // rejects any outstanding dispatch or unverified native claim on resume.
+      if (shift && options.signal?.aborted) throw error
       s.status = error instanceof StageStop ? error.status : 'review'
     }
     save(dir, s, { type: 'finished' })

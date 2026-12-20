@@ -346,3 +346,30 @@ Omega polls immediately and after 5, 10 and 20 seconds (four observations per in
 - Use `resume` instead of `correct` with the same arguments only for an interrupted running attempt. The original run lock, private sync checkpoints, linked receipts, timeline and tool journal guard replay. A verified Surgeon receipt can resume into Guardian without redispatch. Unresolved dispatch, corruption, cancellation or expiration stops the run. The correction budget is 16 minutes including downtime; Tirion has 150 seconds plus 10 seconds supervisor headroom. Synchronous project checks have their own subprocess timeouts and may delay cancellation.
 - Use `retry` instead of `correct` only for a first `review` with `retryable: true` (confirmed worker completion but invalid files). There are at most two correction attempts per original run, no automatic model retries. A successful shorthand change exhausts this edit grammar; a further gate failure needs review, not a reversal. Checksums detect inconsistency, not deliberate rewriting by a trusted host owner. Keep all evidence private.
 - `npm run check` exercises `tests/feedback.test.ts` and `tests/generalized-repair.test.ts` with synthetic Git data, injected HTTP, intercepted Tirion, real Omega and Node. Coverage includes rejected bindings, spans and worker edits, checkpoint recovery, retry limits, explicit digest approval, lost mutation response, duplicate prevention, failed checks and verified corrected head. This is **offline proof only**, not evidence of live authentication, model behavior, GraphQL acceptance or Sonar rule emission.
+
+## Phase 5A — Bounded local repair queue
+
+Guardian allows up to six minutes for the full project test suite in each isolated checkout. It still requires all tests and the build to pass. The shift deadline includes setup and verification, so allow enough time for both the worker and Guardian.
+
+Use Node **25.5.0**, the locked dependencies and a clean, trusted checkout including this implementation. Start with the no-model plan. Commands accept exactly the flag order below. `BASE` is a full lowercase 40-hex HEAD SHA; `ID` is the printed **shift** UUID, not a child ID.
+
+```sh
+export PATH="/opt/homebrew/bin:$PATH"
+npm run shift                         # usage only
+npm run shift -- plan                 # current clean HEAD; no worker, no saved run
+BASE=$(git rev-parse HEAD)
+npm run shift -- plan --base "$BASE"  # optional explicit pin
+
+# Only when ready to spend model quota. All four flags are mandatory.
+npm run shift -- start --local --base "$BASE" --max-jobs 2 --max-minutes 30
+# Set ID to the shift UUID before using these commands.
+npm run shift -- status --run-id "$ID"
+npm run shift -- report --run-id "$ID"
+npm run shift -- resume --run-id "$ID"  # interrupted/paused shifts only; may spend quota
+```
+
+- `--max-jobs` is 1–5 and `--max-minutes` is 1–420, both decimal integers. The fixed v2 witnesses in order are `build 1401`, `release 4032`, `job 14290`, `corporate limit`, `quota exceededx`. Plan checks local eligibility using disposable checkouts. Already corrected rules and previously attempted base/rule pairs in this private store are excluded. An outstanding shift must be resolved first. An empty start is blocked. The scheduler stops when drained; these are ceilings, **not** a target runtime or an overnight result.
+- One Omega SDK scheduler process owns the shared `shifts/omega` lock. Each selected rule gets its own v2 preview on the **same unchanged base**: Scout → Detective → Reproducer → Surgeon → Guardian. Up to three restricted Tirion calls per job, no model retry. Patches are independent, not combined or applied. No GitHub transport, publication, PR, merge, remote verification or public export. `actual` denotes the normal worker path, not proof of a completed call. `simulated` is reserved for offline tests and cannot be resumed by the CLI.
+- `.data/shifts/<ID>/state.json` holds the private atomic checksummed event log. Inspect individual diffs and native evidence under `github-repair/<child UUID>/` **inside that shift**, separate from ordinary repair runs. Keep the entire directory private and intact. Status and report read the validated parent snapshot without taking a lock; report includes the timeline. Neither re-runs verification. Timestamps are Unix milliseconds. `elapsedMs` includes downtime; `activeMs` counts observed job intervals through the last saved event, not provider time or unobserved time after a crash. `running` is the last saved state, not a process liveness check. Only `local_verified` has a verified patch hash; pending, in-progress, rejected and review jobs are not successes. Remote Sonar remains unverified.
+- SIGINT/SIGTERM requests cancellation. A safe pause or interrupted writer can resume with the same ID and deadline, including downtime. Synchronous Git, Node and build subprocesses can delay shutdown; expiration prevents new jobs. On recovery the parent checks native checkpoints, journal and linked artifacts, reconstructing completed diffs instead of trusting a report. A validated Guardian rejection is isolated; ambiguous dispatch, missing child identity or invalid recovery evidence stops for manual review. Never remove a live lock or edit state to force a retry. Corruption or a dirty/stale checkout can block admission. Local hashes detect inconsistency, not deliberate rewriting or loss of the store.
+- Offline checks: `node --test tests/shift.test.ts` and `npm run check`. The integration uses real Omega, temporary synthetic Git repositories, isolated private storage, intercepted workers and a small Guardian fixture that cannot recursively launch this suite. It does not establish model availability, remote quality or sustained operation.

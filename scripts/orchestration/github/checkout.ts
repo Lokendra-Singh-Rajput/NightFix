@@ -18,11 +18,18 @@ function command(cwd: string, program: string, args: string[], extra = {}, statu
   return result.stdout
 }
 
+export function cleanHead(repo: string, expected?: string) {
+  const git = (...args: string[]) => command(repo, 'git', ['--no-optional-locks', ...args]).trim()
+  const base = git('rev-parse', 'HEAD')
+  sha(base)
+  ensure((expected === undefined || expected === base) && !git('status', '--porcelain', '--untracked-files=normal'), 'Stale or dirty local checkout')
+  return base
+}
+
 export function local(repo: string, issue: Selection, base: string) {
   sha(base)
-  const git = (...args: string[]) => command(repo, 'git', ['--no-optional-locks', ...args]).trim()
-  ensure(git('rev-parse', 'HEAD') === base && !git('status', '--porcelain', '--untracked-files=normal'), 'Stale or dirty local checkout')
-  return pin(repo, issue, base, git('rev-parse', `${base}^{tree}`))
+  cleanHead(repo, base)
+  return pin(repo, issue, base, command(repo, 'git', ['rev-parse', `${base}^{tree}`]).trim())
 }
 
 export function restorePin(repo: string, p: Pin) {
@@ -150,7 +157,9 @@ export function stage(repo: string, p: Pin, test: string, edit: string, verify =
       ensure(scripts.test === 'node --test tests/*.test.ts' && scripts.build === 'tsc --noEmit && vite build')
       const suite = readdirSync(join(root, 'tests')).filter(name => name.endsWith('.test.ts')).map(name => `tests/${name}`)
       ensure(suite.includes(anchor) && suite.includes(path))
-      const tap = command(root, process.execPath, ['--test', '--test-reporter=tap', ...suite], {}, 0, 240_000)
+      // The full suite includes recovery and queue integration tests that can take nearly four minutes.
+      const suiteTimeoutMs = 6 * 60_000
+      const tap = command(root, process.execPath, ['--test', '--test-reporter=tap', ...suite], {}, 0, suiteTimeoutMs)
       tests = totals(tap, 0)
       ensure(tests >= suite.length && /^ok \d+ - diagnostic boundary$/m.test(tap))
       command(root, 'npm', ['run', 'build'], { npm_config_logs_max: '0', npm_config_update_notifier: 'false', npm_config_cache: join(root, '.git/npm') })
