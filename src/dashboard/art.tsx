@@ -26,7 +26,7 @@ export function Icon({ name, size = 17 }: { name: keyof typeof paths; size?: num
 }
 
 export function Wave() {
-  return <svg className="wave" aria-hidden="true" viewBox="0 0 900 300" preserveAspectRatio="none" fill="none">
+  return <svg className="wave" aria-hidden="true" viewBox="0 0 900 390" preserveAspectRatio="none" fill="none">
     <defs>
       <linearGradient id="silk">
         <stop stopColor="#6faa57" stopOpacity="0"/>
