@@ -300,7 +300,7 @@ Run `npm run doctor` to see pending items. It returns a nonzero status until all
 ## Local checks
 
 - `npm run check` runs tests, type checking and the frontend build without credentials.
-- `npm run dev` serves the setup page at http://127.0.0.1:5173 with a development-only /api/health route. The database is created under .data on first request.
+- `npm run dev` serves the read-only NightFix dashboard at http://127.0.0.1:5173 with a development-only /api/health route. The database is created under .data on first request.
 - Node 25.5.0 was used locally. Its built-in SQLite module is experimental.
 
 [Hackathon resources](https://www.wemakedevs.org/hackathons/nightshift/resources)
@@ -466,3 +466,10 @@ Each ten-minute poll can start one eligible preview. The watch requires complete
 A review result points to a private `.data/issue-repair/UUID/candidate.diff`. Each candidate starts from the same commit. Review and test patches together before combining them. No automatic application, push or merge occurs. The watch report distinguishes local previews from remote PR gates.
 
 On a blocked or interrupted attempt, including provider refusal, remaining issue dispatches stop and monitoring continues. Resume with `npm run watch:night -- resume --run-id UUID`. An unresolved intent is recorded as interrupted and never reissued. The watch refuses previously attempted pins in the same local watch store. Review the private evidence before any manual recovery. The example queue's quota retry policy does not apply to issue previews.
+
+
+## Dashboard evidence
+
+Run `npm run dev` and open the printed URL. The default view compares issue previews. Select a stage to inspect its time and outcome. The overnight report uses the separate sanitized 370-minute watch export. Each view offers its own JSON download. Neither view starts a repair or contacts GitHub on load.
+
+The two issue summaries are recorded snapshots. To refresh them in the original worktree with the private receipts available, run `node scripts/orchestration/issue/dashboard.ts`. The exporter checks actual run identity, stage order, test and patch digests, then checks each linked PR analysis against its pinned head. It exports only selected metadata. Exact matching compares the repair and test diff to those files in the published commit. The earlier Scout PR has different changes. The exporter stops if either analysis is unavailable or the head has moved.

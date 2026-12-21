@@ -1,0 +1,60 @@
+[
+  {
+    "issue": 20,
+    "file": "scripts/guardian/pr.ts",
+    "base": "1ab9952770b3309d91727340434be4659c3a41a3",
+    "times": [
+      1797815731161,
+      1797815731192,
+      1797815747415,
+      1797815747424,
+      1797815762550,
+      1797815765877,
+      1797815765886,
+      1797815777394,
+      1797815780393
+    ],
+    "steps": [
+      4,
+      3,
+      3
+    ],
+    "testHash": "f699f4f8da595d3dfe1c111533b0e50c7dc559a6aba619ca21376fea8b832332",
+    "patchHash": "247e00c1077bb51e0e71625ebfc7bcce1fb7c82498eb28c290b91ba74eb5aa18",
+    "pr": 21,
+    "head": "c0e102f625e1c045a55f63ec06f048e4e0f61cdf",
+    "exact": true,
+    "quality": "OK",
+    "analyzed": 1797832285000,
+    "findings": 0
+  },
+  {
+    "issue": 17,
+    "file": "scripts/scout/github.ts",
+    "base": "d6a21763ab9c575afa092d24a59aa1cd491fc60c",
+    "times": [
+      1797815091957,
+      1797815091990,
+      1797815105635,
+      1797815105643,
+      1797815122185,
+      1797815123526,
+      1797815123534,
+      1797815168512,
+      1797815169852
+    ],
+    "steps": [
+      4,
+      3,
+      3
+    ],
+    "testHash": "d0b23ae161ab2e354dc7fe0efa3987fb6357f4398b476157c7df5f74bcc51e4e",
+    "patchHash": "27c910dd734b39b4f362ab811bd2a9df728c9f6c492de7e44dd45bbf2ba689ee",
+    "pr": 18,
+    "head": "46ca3fd478d8dd75c40e2ed32fc11f4a16d44ba9",
+    "exact": false,
+    "quality": "OK",
+    "analyzed": 1797814630000,
+    "findings": 0
+  }
+]
