@@ -69,6 +69,75 @@ function requestFailure(error: unknown, signal: AbortSignal) {
   return new ScoutFailure('GitHub network or server error')
 }
 
+function hasNextLink(header: string): boolean {
+  let i = 0
+  function skipSpace() {
+    while (header[i] === ' ' || header[i] === '\t') i++
+  }
+
+  function fieldUntil(delimiters: string) {
+    const start = i
+    while (i < header.length && !delimiters.includes(header.charAt(i))) i++
+    return header.slice(start, i).trim().toLowerCase()
+  }
+
+  function quotedValue() {
+    const start = ++i
+    while (i < header.length && header[i] !== '"') {
+      if (header[i] === '\\') i++
+      i++
+    }
+    if (i >= header.length) return undefined
+    const value = header.slice(start, i)
+    i++
+    skipSpace()
+    if (i < header.length && header[i] !== ';' && header[i] !== ',') return undefined
+    return value
+  }
+
+  function parameters() {
+    while (header[i] === ';') {
+      i++
+      const name = fieldUntil('=;,')
+      if (header[i] !== '=') continue
+      i++
+      skipSpace()
+      if (header[i] !== '"') {
+        const value = fieldUntil(';,')
+        if (name === 'rel' && value === 'next') return true
+        continue
+      }
+
+      const value = quotedValue()
+      if (value === undefined) return false
+      if (name === 'rel') {
+        const relations = value.replace(/\\(.)/g, '$1').toLowerCase().split(/[ \t]+/)
+        if (relations.includes('next')) return true
+      }
+    }
+    return undefined
+  }
+
+  while (i < header.length) {
+    skipSpace()
+    if (header[i] === ',') {
+      i++
+      continue
+    }
+    // The target is opaque: even commas and semicolons belong to the URL.
+    if (header[i] !== '<') return false
+    const end = header.indexOf('>', i + 1)
+    if (end === -1) return false
+    i = end + 1
+    skipSpace()
+
+    const result = parameters()
+    if (result !== undefined) return result
+    if (i < header.length && header[i] !== ',') return false
+  }
+  return false
+}
+
 export async function scan(scope: Scope, counts: Counts, signal: AbortSignal, transport: typeof fetch) {
   const { partial, candidates } = await rankIssues(scope, counts, signal, transport)
   return { partial, candidates: candidates.map(({ number, title, ...ranking }) => ({
@@ -110,7 +179,7 @@ export async function rankIssues(scope: Scope, counts: Counts, signal: AbortSign
       counts[item.kind]++
     }
     // Use Link only as a hint, never as a request target. A full final page may be truncated.
-    partial = data.length === perPage || /\brel="next"/i.test(headers.link ?? '')
+    partial = data.length === perPage || hasNextLink(headers.link ?? '')
     if (!partial) break
   }
   const candidates = [...items.values()].flatMap(item => item.kind === 'candidates' ? [item.candidate] : [])
