@@ -1,5 +1,9 @@
 # NightFix
 
+[![CI](https://github.com/Lokendra-Singh-Rajput/NightFix/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Lokendra-Singh-Rajput/NightFix/actions/workflows/ci.yml)
+[![Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-green)](LICENSE)
+[![Quality gate](https://sonarcloud.io/api/project_badges/measure?project=Lokendra-Singh-Rajput_NightFix&metric=alert_status)](https://sonarcloud.io/summary/overall?id=Lokendra-Singh-Rajput_NightFix)
+
 **Wake up to a reproduced bug, a proposed fix and a test you can run yourself.**
 
 NightFix helps a maintainer investigate selected TypeScript bugs. Omega coordinates the work. Tirion diagnoses the problem, writes a failing test and proposes a patch. Guardian reruns the same test against the repair. A maintainer decides what to publish and merge.
