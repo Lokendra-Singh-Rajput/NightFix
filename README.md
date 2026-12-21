@@ -449,3 +449,20 @@ The pin covers the issue revision, local commit and ranked shortlist. Scout rank
 The first version supports one TypeScript source file and a single deterministic node:test regression. It excludes TSX, new imports, dependency changes and unsupported runtime capabilities. Tests use a disposable source copy, a restricted Node subprocess and local dependencies. The Node permission model provides limited isolation. Run only with trusted inputs. A passing candidate proves only the targeted check. No automatic checkout edits, GitHub writes, retries, watch integration or merge occur. Preview runs are independent. Interrupted runs need review before another attempt.
 
 Private stage receipts live in `.data/issue-repair/RUN_ID/receipt.json`. A blocked run may have only a receipt. Synthetic tests and replays are marked simulated and must not count as live worker evidence. The dashboard snapshot continues to describe the original overnight watch.
+
+## Overnight issue previews
+
+Use this mode to prepare local review patches for one to five trusted, owner-authored NightFix bugs. Work from a clean branch. First run `npm run issue:repair -- plan --issue NUMBER` for each bug and review its text, commit and candidate files. Check for existing fixes before starting. Use only pins from that same commit.
+
+```sh
+npm run watch:night -- start --base "$(git rev-parse HEAD)" --minutes 60 --issues NUMBER:PIN
+npm run watch:night -- report --run-id UUID
+```
+
+Replace NUMBER and PIN with the reviewed values. Append more space-separated pairs for a batch. Use 18–420 minutes and allow at least 17 minutes of remaining time per dispatch. This mode replaces the example queue for the duration of the watch. Omit `--issues` and use `--max-repairs 0` instead for monitoring without model calls.
+
+Each ten-minute poll can start one eligible preview. The watch requires complete issue and PR lists, skips absent issues and recognizes NightFix draft markers and leading owner-authored closing references such as “Fixes #20” on same-repository PRs. This heuristic may miss other references. Each attempt reserves three Tirion roles. NightFix rechecks the issue and commit against the pin before sending content. Issue previews make up to two additional GitHub issue reads per attempt.
+
+A review result points to a private `.data/issue-repair/UUID/candidate.diff`. Each candidate starts from the same commit. Review and test patches together before combining them. No automatic application, push or merge occurs. The watch report distinguishes local previews from remote PR gates.
+
+On a blocked or interrupted attempt, including provider refusal, remaining issue dispatches stop and monitoring continues. Resume with `npm run watch:night -- resume --run-id UUID`. An unresolved intent is recorded as interrupted and never reissued. The watch refuses previously attempted pins in the same local watch store. Review the private evidence before any manual recovery. The example queue's quota retry policy does not apply to issue previews.

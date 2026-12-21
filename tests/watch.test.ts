@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { project, sonar } from '../scripts/guardian/pr.ts'
 import { hash } from '../scripts/omega-tirion/storage.ts'
@@ -497,4 +497,131 @@ test('synthetic export fixture: scalar projection only, no overwrite or link tra
   symlinkSync(f.file(runId), output)
   assert.throws(() => exportWatch(f.data, f.runs, runId))
   assert.equal(readWatch(f.data, runId).runId, runId)
+})
+
+test('issue approval syntax requires unique issue numbers and full pins', () => {
+  const prefix = ['start', '--base', 'b'.repeat(40), '--minutes', '31', '--issues']
+  const pin = 'a'.repeat(64)
+  for (const list of [[], ['1:bad'], ['0:'+pin], ['1:'+pin,'1:'+'b'.repeat(64)], ['1:'+pin,'2:'+pin]]) {
+    assert.throws(() => parseArgs([...prefix,...list]))
+  }
+  const cmd = parseArgs([...prefix,'11:'+pin])
+  assert.ok(cmd.action === 'start')
+  assert.equal(cmd.maxRepairs, 1)
+})
+
+async function issueWatch(t: test.TestContext) {
+  const f = fixture(t)
+  const { repo, data } = f.paths
+  mkdirSync(join(repo,'src'))
+  symlinkSync(resolve('node_modules'),join(repo,'node_modules'))
+  writeFileSync(join(repo,'src/pages.ts'), 'export function pages(n:number) {return Math.floor(n/10)}\n')
+  writeFileSync(join(repo,'.git/info/exclude'),'/node_modules\n')
+  f.git('add','src/pages.ts')
+  const base = f.git('commit-tree', f.git('write-tree'), '-m', 'pages')
+  f.git('update-ref', 'HEAD', base)
+  const ticket = { ...issue(12,['bug']), labels:[{name:'bug'}], title:'pages rounds down', repository_url:api, author_association:'OWNER' }
+  f.control.respond = url => {
+    if (url.startsWith(api+'/issues?')) return [ticket, issue(13,['bug'])]
+    if (url === api+'/issues/12') return ticket
+    if (url.startsWith(api+'/pulls?')) return []
+    return assert.fail(url)
+  }
+  const {plan,issue: fetchIssue} = await import('../scripts/orchestration/issue/plan.ts')
+  const pin = plan(repo,base,await fetchIssue(12,f.simulated.transport,AbortSignal.timeout(5000))).summary.pin
+  const command = { ...f.cmd, base, approvals: [{issue:12,pin}], maxRepairs:1 }
+  const roles:string[] = []
+  const runtime = { ...f.simulated, async dispatch(role:string, root:string) {
+    roles.push(role)
+    if (role === 'detective') writeFileSync(join(root,'diagnosis.json'), JSON.stringify({path:'src/pages.ts',cause:'rounding'}))
+    if (role === 'reproducer') writeFileSync(join(root,'regression.ts'),`import test from 'node:test'
+import assert from 'node:assert/strict'
+import { pages } from '../src/pages.ts'
+test('partial page',()=>assert.equal(pages(11),2))
+`)
+    if (role === 'surgeon') writeFileSync(join(root,'changes.json'),JSON.stringify([{before:'Math.floor',after:'Math.ceil'}]))
+    return {sessionId:'fixture-'+role,modelSteps:1}
+  }}
+  const run = () => runWatch(f.paths,command,{simulated:runtime})
+  return {f,command,ticket,roles,runtime,run,data}
+}
+
+test('pinned issue watch drives one real Omega preview and cannot repeat its claim', async t => {
+  const {f,run,roles,data,command} = await issueWatch(t)
+  const state = await run()
+  const result = report(readWatch(data,state.runId))
+  assert.equal(result.status,'finished')
+  assert.deepEqual(roles,['detective','reproducer','surgeon'])
+  assert.deepEqual(f.workers,[])
+  assert.equal(result.attempts?.[0].result?.status,'review')
+  assert.equal(result.unreservedInvocations,0)
+  assert.ok(!JSON.stringify(result).includes(command.approvals[0].pin))
+  assert.ok(!JSON.stringify(result).includes(secret))
+  await assert.rejects(run)
+  assert.equal(roles.length,3)
+})
+test('issue watch rejects a changed ticket without falling back to local jobs', async t => {
+  const {f,run,ticket,roles} = await issueWatch(t)
+  ticket.body = 'changed'
+  const state = await run()
+  assert.equal(report(state).attempts?.[0].result?.status,'blocked')
+  assert.deepEqual([...roles,...f.workers],[])
+})
+test('an interrupted issue intent resumes monitoring without another model call', async t => {
+  const {f,run,roles,runtime} = await issueWatch(t)
+  const state = await run()
+  const index = state.events.findIndex(e => e.type === 'issue_intent')
+  assert.ok(index > 0)
+  const events = state.events.slice(0,index+1)
+  const truncated = {...state,events}
+  writeFileSync(f.file(state.runId),JSON.stringify({...truncated,checksum:hash(JSON.stringify(truncated))})+'\n')
+  const restored = await runWatch(f.paths,resume(state.runId),{simulated:runtime})
+  assert.equal(report(restored).attempts?.[0].result?.status,'interrupted')
+  assert.equal(roles.length,3)
+})
+
+test('a stacked owner fix suppresses duplicate work during every poll', async t => {
+  const {f,run,roles} = await issueWatch(t)
+  const earlier = f.control.respond
+  const draft = { ...pull(21,'c'.repeat(40)), author_association:'OWNER', body:'Fixes #12. Stacked on #19.' }
+  draft.base.ref = 'feature/parent'
+  f.control.respond = url => {
+    if (url.startsWith(api+'/pulls?')) return [draft]
+    if (url === api+'/pulls/21') return draft
+    if (url === sonar) return {pullRequests:[]}
+    return earlier(url)
+  }
+  const state = await run()
+  assert.deepEqual(roles,[])
+  assert.deepEqual(report(state).attempts,[])
+  assert.ok(state.events.some(e => e.type === 'observed' && Array.isArray(e.result.pulls) &&
+    e.result.pulls[0]?.covers === 12))
+})
+
+test('two pinned issues run on different polls, each from the original clean commit', async t => {
+  const {f,command,ticket,roles,runtime,run} = await issueWatch(t)
+  const second = {...ticket, number:13, title:'pages partial result'}
+  const earlier = f.control.respond
+  f.control.respond = url => url === api+'/issues/13' ? second : earlier(url)
+  const {plan,issue: fetchIssue} = await import('../scripts/orchestration/issue/plan.ts')
+  const pin = plan(f.paths.repo,command.base,await fetchIssue(13,runtime.transport,AbortSignal.timeout(5000))).summary.pin
+  command.approvals.push({issue:13,pin})
+  command.maxRepairs = 2
+  const state = await run()
+  const intents = state.events.filter(e => e.type === 'issue_intent')
+  assert.deepEqual(intents.map(e => e.issue),[12,13])
+  assert.ok(intents[1].at - intents[0].at >= 10*minute)
+  assert.deepEqual(report(state).attempts?.map(a => a.result?.status),['review','review'])
+  assert.equal(roles.length,6)
+  assert.equal(f.git('status','--porcelain'),'')
+})
+
+test('partial observations never authorize a pinned issue dispatch', async t => {
+  const {f,roles,run} = await issueWatch(t)
+  const earlier = f.control.respond
+  f.control.respond = url => url.startsWith(api+'/pulls?') ? new Response(null,{status:503}) : earlier(url)
+  const state = await run()
+  assert.equal(state.events.filter(e => e.type === 'observed').length,4)
+  assert.deepEqual(report(state).attempts,[])
+  assert.deepEqual(roles,[])
 })

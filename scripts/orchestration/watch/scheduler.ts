@@ -4,12 +4,15 @@ import { basename, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { defineHarness } from '@future-agi/omega-sdk'
 import { allocate, directory, ensure, runPath, uuid } from '../../omega-tirion/storage.ts'
+import { issue, plan } from '../issue/plan.ts'
+import { preview } from '../issue/run.ts'
 import { cleanHead } from '../github/checkout.ts'
 import { local, review, supervise, type Local, type Paths } from './local.ts'
 import { observe } from './observe.ts'
 import { bounds, load, replay, reserve, save, type Change, type Start, type State } from './state.ts'
 
 type Runtime = {
+  dispatch?: Parameters<typeof preview>[4]
   now: () => number, monotonic: () => number, transport: typeof fetch,
   sleep: (ms: number, signal: AbortSignal) => Promise<void>, worker: Local
   heartbeat: (tick: () => void, ms: number) => () => void
@@ -28,19 +31,24 @@ function admit(root: string, cmd: Command, mode: State['mode'], startedAt: numbe
   for (const entry of readdirSync(root)) {
     if (entry === 'omega') continue
     const prior = load(runPath(root, entry))
-    const { status, claims } = replay(prior)
+    const { status, claims, attempts } = replay(prior)
+    if (cmd.approvals && prior.approvals && mode === prior.mode) {
+      const used = prior.approvals.filter(a => attempts.some(t => t.issue === a.issue))
+      ensure(!cmd.approvals.some(a => used.some(t => t.pin === a.pin)), 'Already attempted this issue revision')
+    }
     ensure(status !== 'running' && status !== 'paused', 'Resume the existing watch')
     // Phase 5A plan owns normal claims. Never fill a hole in its store after
     // an unbound dispatch or an unresolved watch interruption.
-    if (maxRepairs && prior.base === base && prior.mode === mode) {
+    if (!cmd.approvals && maxRepairs && prior.base === base && prior.mode === mode) {
       ensure(claims.every(c => c.shiftId && c.outcome && c.outcome.status !== 'review'))
     }
   }
   return { schema: 1, runId: basename(allocate(root)), mode, base, minutes, maxRepairs, startedAt,
+    ...(cmd.approvals ? { approvals: cmd.approvals } : {}),
     deadline: startedAt + minutes * 60_000, events: [] }
 }
 
-async function schedule(root: string, s: State, processId: string, outer: AbortSignal, runtime: Runtime, options: Options) {
+async function schedule(repo: string, root: string, s: State, processId: string, outer: AbortSignal, runtime: Runtime, options: Options) {
   const { now, monotonic, worker } = runtime, dir = runPath(root, s.runId)
   const stop = new AbortController()
   const signal = AbortSignal.any([outer, stop.signal, AbortSignal.timeout(Math.max(1, s.deadline - now()))])
@@ -78,6 +86,27 @@ async function schedule(root: string, s: State, processId: string, outer: AbortS
     if (result.status === 'deferred') record({ type: 'quota_denied', denial: result.denial })
     else record({ type: 'outcome', result })
   }
+  async function repairIssue(approval: NonNullable<typeof view.eligible>) {
+    const number = approval.issue
+    record({ type: 'issue_intent', issue: number })
+    let candidate
+    try {
+      cleanHead(repo, s.base)
+      const ticket = await issue(number, runtime.transport, signal)
+      const pinned = plan(repo, s.base, ticket)
+      ensure(pinned.summary.pin === approval.pin && live())
+      if (options.simulated) ensure(runtime.dispatch, 'Simulations require an offline worker')
+      candidate = await preview(repo, pinned, approval.pin, runtime.transport, runtime.dispatch, signal)
+      cleanHead(repo, s.base)
+    } catch {
+      candidate = undefined
+    }
+    if (failed || stop.signal.aborted) return
+    const result = candidate && live()
+      ? { status: 'review' as const, previewId: candidate.runId, patchHash: candidate.patchHash }
+      : { status: signal.aborted ? 'interrupted' as const : 'blocked' as const }
+    record({ type: 'issue_result', issue: number, result })
+  }
   async function pending() {
     const denial = view.active?.denial
     if (!denial || view.active?.retry || stop.signal.aborted) return
@@ -90,6 +119,9 @@ async function schedule(root: string, s: State, processId: string, outer: AbortS
     }
   }
   try {
+    if (view.pendingIssue) {
+      record({ type: 'issue_result', issue: view.pendingIssue.issue, result: { status: 'interrupted' } })
+    }
     if (view.active && (!view.active.denial || view.active.retry)) await repair(false)
     while (live()) {
       if (now() >= view.next) {
@@ -104,6 +136,7 @@ async function schedule(root: string, s: State, processId: string, outer: AbortS
         if (!live()) break
         record({ type: 'observed', result })
       }
+      if (view.eligible && live() && s.deadline - now() > reserve) await repairIssue(view.eligible)
       if (view.slot && s.deadline - now() >= reserve) {
         record({ type: 'planning' })
         let rules
@@ -161,7 +194,7 @@ export async function runWatch(paths: Paths, cmd: Command, options: Options = {}
       // A deferred job rechecks the clean pin under the shift lock. A dirty
       // checkout must stop that retry, not the remaining remote observations.
       if (!start && !replay(state).active?.denial) cleanHead(paths.repo, state.base)
-      return schedule(root, state, ctx.processId, signal, runtime, options)
+      return schedule(paths.repo, root, state, ctx.processId, signal, runtime, options)
     } })
     const result = await agent.start()
     if (result.error) throw result.error

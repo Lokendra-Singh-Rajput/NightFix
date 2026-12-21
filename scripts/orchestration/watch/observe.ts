@@ -73,6 +73,15 @@ function pull(row: unknown): Pull {
       positive(covers)
     }
   }
+  // Owner-authored fixes can target a stacked branch. A leading closing
+  // reference suppresses duplicate work but never authorizes a repair.
+  if (covers === null && row.author_association === 'OWNER' && typeof row.body === 'string') {
+    const closing = /^(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) #([1-9]\d{0,14})(?=[.\s]|$)/i.exec(row.body)
+    if (closing) {
+      object(row.head.repo)
+      if (row.head.repo.full_name === repository) covers = Number(closing[1])
+    }
+  }
   return { number: row.number, sha, covers }
 }
 

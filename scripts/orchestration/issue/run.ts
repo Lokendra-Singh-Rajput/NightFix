@@ -23,7 +23,7 @@ async function generate(root: string, dispatch: Dispatch, role: Role, files: Rec
   return {text,session}
 }
 
-export async function preview(repo:string,p:Plan,pin:string,transport:typeof fetch,simulate?:Dispatch) {
+export async function preview(repo:string,p:Plan,pin:string,transport:typeof fetch,simulate?:Dispatch, outer?:AbortSignal) {
   ensure(pin === p.summary.pin && git(repo,'rev-parse','HEAD').trim() === p.summary.base, 'Stale plan')
   const dir = allocate(join(directory(join(repo,'.data'),true),'issue-repair'))
   const runId = basename(dir), mode = simulate ? 'simulated' : 'actual'
@@ -35,11 +35,14 @@ export async function preview(repo:string,p:Plan,pin:string,transport:typeof fet
   }
   save('scout')
   try {
-    return await guardianProcess(async(root,processId,signal)=>{
+    return await guardianProcess(async(root,processId,inner)=>{
+      const signal = outer ? AbortSignal.any([outer,inner]) : inner
+      signal.throwIfAborted()
       const worker = new TirionWorker(runId,signal)
       const dispatch:Dispatch = simulate ?? (async (_role,cwd,task)=>worker.run(cwd,task))
       const common = {'issue.json':JSON.stringify(p.ticket)}
       async function step(role:Role,inputs:Record<string,string>,task:string) {
+        signal.throwIfAborted()
         save(role+'_intent',{processId})
         const {text,session} = await generate(root,dispatch,role,{...common,...inputs},task)
         save(role,{sessionId:session.sessionId,modelSteps:session.modelSteps,digest:hash(text)})
@@ -80,6 +83,7 @@ export async function preview(repo:string,p:Plan,pin:string,transport:typeof fet
         const patch=git(check,'diff','--no-ext-diff','--',path,test)
         ensure(patch && git(repo,'rev-parse','HEAD').trim()===p.summary.base,'Changed base')
         ensure(hash(JSON.stringify(await issue(p.ticket.number,transport,signal)))===p.summary.issueHash,'Issue changed')
+        signal.throwIfAborted()
         atomic(join(dir,'candidate.diff'),patch)
         save('review',{testHash:hash(code),patchHash:hash(patch)})
         return {runId,mode,status:'review',path,test,patchHash:hash(patch),remoteSonar:'unverified'}

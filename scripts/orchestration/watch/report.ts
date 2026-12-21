@@ -32,8 +32,8 @@ function timing(s: State) {
     }
     if (e.type === 'planning') planning = true
     if (e.type === 'intent' || e.type === 'empty' || e.type === 'plan_blocked') planning = false
-    if (e.type === 'intent' || e.type === 'quota_retry') local = true
-    if (e.type === 'outcome' || e.type === 'quota_denied') local = false
+    if (e.type === 'issue_intent' || e.type === 'intent' || e.type === 'quota_retry') local = true
+    if (e.type === 'issue_result' || e.type === 'outcome' || e.type === 'quota_denied') local = false
     if (e.type === 'poll') polling = true
     if (e.type === 'observed') polling = false
     last = e.at
@@ -126,6 +126,9 @@ function project(s: State) {
     const at = utc(e.at), type = e.type
     if (e.gap && type !== 'segment') timeline.push({ at, type: 'gap' })
     switch (e.type) {
+      case 'issue_intent': timeline.push({ at, type, issue: e.issue }); break
+      case 'issue_result': timeline.push({ at, type, issue: e.issue, status: e.result.status,
+        patchHash: e.result.status === 'review' ? e.result.patchHash : null }); break
       case 'observed': timeline.push(remote.scan(at, e.result)); break
       case 'intent': timeline.push({ at, type, localRule: e.rule }); break
       case 'backoff': timeline.push({ at, type, until: utc(e.until) }); break
@@ -143,13 +146,13 @@ function project(s: State) {
 
 export function report(s: State, detailed = true) {
   const { evidence, remote } = project(s)
-  const { claims, remaining } = replay(s)
+  const { claims, remaining, attempts } = replay(s)
   const { idle, active, unavailable, unchanged } = evidence.observations
   const { monitoredMs, longestContinuousMs, gapMs, restarts } = evidence.timing
   const lines = [`${s.mode} watch ${s.runId}: ${evidence.status}. Remote gates cover only the indicated PR heads.`,
     `Observed ${monitoredMs} ms; longest segment ${longestContinuousMs} ms; gaps ${gapMs} ms; manual restarts ${restarts}.`,
     `Polls: ${active} changed, ${unchanged} unchanged, ${idle} idle, ${unavailable} unavailable.`,
-    ...remote.morning(), 'Local witnesses only; no GitHub issue or remote verification implied.']
+    ...remote.morning(), s.approvals ? 'Issue previews are local and require review.' : 'Local witnesses only; no GitHub issue or remote verification implied.']
   if (evidence.incompletePoll) lines.push('Interrupted observation; recheck services before relying on earlier results.')
   const quota = claims.flatMap(({ rule, denial, retry, outcome }) => {
     if (!denial) return []
@@ -165,13 +168,20 @@ export function report(s: State, detailed = true) {
   for (const claim of claims) lines.push(`${claim.rule}: ${claim.outcome?.status ?? (claim.denial && !claim.retry ? 'waiting' : 'unresolved; review before retry')}; ` +
     `shift ${claim.shiftId ?? 'unknown'}${claim.outcome?.reason ? `; ${claim.outcome.reason}` : ''}` +
     `${claim.outcome?.patchHash ? `; review patch ${claim.outcome.patchHash}` : ''}.`)
-  if (!s.maxRepairs) lines.push('Monitoring only; model budget zero.')
+  if (s.approvals) {
+    for (const a of s.approvals) {
+      const attempt = attempts.find(t => t.issue === a.issue)
+      const result = attempt?.result
+      const label = result?.status ?? (attempt ? 'unresolved' : 'not attempted')
+      lines.push(`Issue #${a.issue} ${label}` + (result?.status === 'review' ? ` in preview ${result.previewId}` : ''))
+    }
+  } else if (!s.maxRepairs) lines.push('Monitoring only; model budget zero.')
   else if (s.events.some(e => e.type === 'empty')) lines.push('Local queue drained.')
   else if (s.events.some(e => e.type === 'plan_blocked')) lines.push('Local plan blocked; check checkout and existing claims.')
   else if (claims.length === s.maxRepairs) lines.push('Local repair cap reached.')
   else if (remaining < 3) lines.push('Insufficient invocation budget for another repair.')
   else if (evidence.status === 'finished') lines.push('Insufficient time or unsafe to start another local job.')
-  return { ...evidence, quota, unreservedInvocations: remaining, claims: claims.map(c => ({ ...c, at: utc(c.at) })),
+  return { ...evidence, ...(s.approvals ? { attempts } : {}), quota, unreservedInvocations: remaining, claims: claims.map(c => ({ ...c, at: utc(c.at) })),
     summary: detailed ? lines : undefined, timeline: detailed ? evidence.timeline : undefined }
 }
 

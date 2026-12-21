@@ -9,14 +9,18 @@ import { stages, type Stage } from '../stages.ts'
 import { failures, interval, pages, Rotation, type Observation } from './observe.ts'
 
 export type Rule = typeof candidates[number]['rule']
-export type Start = { action: 'start', base: string, minutes: number, maxRepairs: number }
+export type Approval = { issue: number, pin: string }
+type PreviewResult = { status: 'review', previewId: string, patchHash: string } | { status: 'blocked' | 'interrupted' }
+type Attempt = { issue: number, result?: PreviewResult }
+export type Start = { action: 'start', base: string, minutes: number, maxRepairs: number, approvals?: Approval[] }
 export const reserve = 17 * 60_000
 export type Outcome = {
   reason?: Failure | 'invocation_cap' | 'outside_window' | 'insufficient_time' | 'invalid_evidence' | 'missing_child' | 'preview_failed'
   status: 'local_verified' | 'rejected' | 'review' | 'expired', patchHash: string | null, previewId: string | null,
   receipts: { stage: Stage, stageId: string, receiptHash: string, checkpointId: string }[]
 }
-export type Change = { type: 'segment', processId: string } | { type: 'poll' | 'pulse' | 'paused' | 'finished' | 'clock_error' } |
+export type Change =
+  { type: 'issue_intent', issue: number } | { type: 'issue_result', issue: number, result: PreviewResult } | { type: 'segment', processId: string } | { type: 'poll' | 'pulse' | 'paused' | 'finished' | 'clock_error' } |
   { type: 'backoff', until: number } | { type: 'observed', result: Observation } |
   { type: 'planning' | 'empty' | 'plan_blocked' } | { type: 'intent', rule: Rule } | { type: 'child', shiftId: string } |
   { type: 'quota_denied', denial: Deferred } | { type: 'quota_retry', attemptId: string } |
@@ -31,11 +35,20 @@ const digest = (v: string) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v)
 function time(n: number) { positive(n); ensure(n <= 8.64e15) }
 function count(n: number, max: number) { ensure(Number.isSafeInteger(n) && n >= 0 && n <= max) }
 
-export function bounds({ base, minutes, maxRepairs }: Omit<Start, 'action'>) {
+export function bounds({ base, minutes, maxRepairs, approvals }: Omit<Start, 'action'>) {
   sha(base)
   positive(minutes)
   ensure(minutes <= 420)
   count(maxRepairs, 5)
+  if (approvals !== undefined) {
+    ensure(Array.isArray(approvals) && approvals.length === maxRepairs && maxRepairs > 0 && minutes >= 18)
+    for (const a of approvals) {
+      positive(a.issue)
+      ensure(digest(a.pin) && same(a, { issue: a.issue, pin: a.pin }))
+    }
+    ensure(new Set(approvals.map(a => a.issue)).size === maxRepairs)
+    ensure(new Set(approvals.map(a => a.pin)).size === maxRepairs)
+  }
 }
 
 function validateObservation(o: Observation, rotation: Rotation) {
@@ -108,10 +121,13 @@ export function replay(s: State) {
   ensure(schema === 1 && id(runId) && (mode === 'actual' || mode === 'simulated') &&
     deadline === startedAt + minutes * 60_000 && Array.isArray(events) && events.length <= 4096 &&
     events[0]?.type === 'segment' && events[0].at === startedAt &&
-    same(s, { schema, runId, mode, base, minutes, maxRepairs, startedAt, deadline, events }))
+    same(s, { ...(s.approvals ? { approvals: s.approvals } : {}), schema, runId, mode, base, minutes, maxRepairs, startedAt, deadline, events }))
   let status: 'running' | 'paused' | 'finished' | 'clock_error' = 'running'
   let last = startedAt, next = startedAt, polling = false, planning = false, slot = false, stopped = false
   const rotation = new Rotation(), claims: Claim[] = [], ids = new Set([runId])
+  const attempts: Attempt[] = []
+  let pendingIssue: Attempt | undefined
+  let eligible: Approval | undefined
   let active: Claim | undefined
   // Reserve all three role calls on intent (even for a lost response), plus
   // one extra call per retry. Never borrow from an already admitted repair.
@@ -128,13 +144,15 @@ export function replay(s: State) {
         const { processId } = event
         ensure(gap && omegaId(processId, 'agent_process_') && !ids.has(processId) && same(event, { ...stamp, processId }))
         ids.add(processId)
+        eligible = undefined
         status = 'running'
         polling = planning = false
         break
       }
       case 'pulse': ensure(same(event, stamp)); break
       case 'poll':
-        ensure((!active || (active.denial && !active.retry)) && !planning && !polling && at >= next && at < deadline && same(event, stamp))
+        ensure(!pendingIssue && (!active || (active.denial && !active.retry)) && !planning && !polling && at >= next && at < deadline && same(event, stamp))
+        eligible = undefined
         polling = true
         slot = false
         next = at + interval // reserve before the first GET, even on a lost response
@@ -148,8 +166,39 @@ export function replay(s: State) {
         ensure(polling && at <= deadline && same(event, { ...stamp, result: event.result }))
         validateObservation(event.result, rotation)
         polling = false
-        slot = !active && !stopped && remaining >= 3 && claims.length < maxRepairs
+        if (s.approvals && !stopped && !pendingIssue && remaining >= 3) {
+          const { issues, pulls, gate } = event.result
+          if (Array.isArray(issues) && Array.isArray(pulls) && !(gate && 'error' in gate && gate.error === 'rate_limited')) {
+            eligible = s.approvals.find(a => !attempts.some(t => t.issue === a.issue) &&
+              issues.some(i => i.number === a.issue) && !pulls.some(p => p.covers === a.issue))
+          }
+        }
+        slot = !s.approvals && !active && !stopped && remaining >= 3 && claims.length < maxRepairs
         break
+      case 'issue_intent':
+        ensure(eligible && eligible.issue === event.issue && remaining >= 3 && deadline - at >= reserve &&
+          same(event, { ...stamp, issue: event.issue }))
+        pendingIssue = { issue: event.issue }
+        attempts.push(pendingIssue)
+        remaining -= 3
+        eligible = undefined
+        break
+      case 'issue_result': {
+        const { issue, result } = event
+        ensure(pendingIssue && pendingIssue.issue === issue && same(event, { ...stamp, issue, result }))
+        if (result.status === 'review') {
+          const { previewId, patchHash } = result
+          ensure(at < deadline && id(previewId) && !ids.has(previewId) && digest(patchHash) &&
+            same(result, { status: 'review', previewId, patchHash }))
+          ids.add(previewId)
+        } else {
+          ensure(['blocked','interrupted'].includes(result.status) && same(result, { status: result.status }))
+          stopped = true
+        }
+        pendingIssue.result = result
+        pendingIssue = undefined
+        break
+      }
       case 'planning':
         ensure(slot && !planning && !active && at < deadline && same(event, stamp))
         planning = true
@@ -207,7 +256,7 @@ export function replay(s: State) {
       default: ensure(false)
     }
   }
-  return { status, claims, active, next, last, rotation, slot, polling, remaining }
+  return { status, attempts, eligible, pendingIssue, claims, active, next, last, rotation, slot, polling, remaining }
 }
 
 const limit = 8 * 1024 * 1024
