@@ -470,6 +470,13 @@ On a blocked or interrupted attempt, including provider refusal, remaining issue
 
 ## Dashboard evidence
 
-Run `npm run dev` and open the printed URL. The default view compares issue previews. Select a stage to inspect its time and outcome. The overnight report uses the separate sanitized 370-minute watch export. Each view offers its own JSON download. Neither view starts a repair or contacts GitHub on load.
+Run `npm run dev` and open the printed URL. The morning brief combines the 370-minute watch summary with a separate repair preview for issue #20. Select an agent to inspect its work or open Review patch for the full PR diff. The overview shows only the changed expressions.
+
+- **Repairs** compares the two issue previews, timings and patch identities.
+- **Night runs** shows observation intervals, local work and event history.
+- **Recovery** shows the separate December 18 fixture interruption and restart.
+- **Quality gates** lists the PR revisions observed during the watch.
+
+The export icon downloads sanitized JSON. The pages use recorded snapshots and never start a repair or contact GitHub on load.
 
 The two issue summaries are recorded snapshots. To refresh them in the original worktree with the private receipts available, run `node scripts/orchestration/issue/dashboard.ts`. The exporter checks actual run identity, stage order, test and patch digests, then checks each linked PR analysis against its pinned head. It exports only selected metadata. Exact matching compares the repair and test diff to those files in the published commit. The earlier Scout PR has different changes. The exporter stops if either analysis is unavailable or the head has moved.
