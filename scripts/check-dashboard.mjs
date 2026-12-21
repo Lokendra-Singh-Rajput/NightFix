@@ -40,6 +40,7 @@ try{
     for(const width of [390,1440])await check(width,staticSite.resolvedUrls.local[0],false)
   }finally{await staticSite.close()}
   delete process.env.NIGHTFIX_PAGES
+  process.env.NODE_ENV='development'
   const git=(...args)=>execFileSync('/usr/bin/git',args,{cwd:fixture})
   git('init','-q')
   writeFileSync(join(fixture,'sum.mjs'),'export function sum(a, b) { return a - b }\n')
