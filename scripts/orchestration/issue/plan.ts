@@ -4,9 +4,9 @@ import { ensure, hash } from '../../omega-tirion/storage.ts'
 import { api, positive, sha } from '../github/scout.ts'
 
 export function git(root: string, ...args: string[]) {
-  return execFileSync('git', ['--no-replace-objects', ...args], { cwd: root, encoding: 'utf8',
+  return execFileSync('/usr/bin/git', ['--no-replace-objects', ...args], { cwd: root, encoding: 'utf8',
     timeout: 15000, maxBuffer: 4_000_000, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
+    env: { PATH: '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
       GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0' } })
 }
 
