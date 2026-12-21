@@ -107,3 +107,16 @@ test('ranking uses committed source and excludes untracked and private files',as
   assert.notEqual(plan(repo,base,{...ticket,body:'new evidence'}).summary.pin,p.summary.pin)
   assert.doesNotMatch(JSON.stringify(p.summary),/Incorrect result|uncommitted|private/)
 })
+
+test('only an unchanged final CLI guard can retain existing process access', () => {
+  const body = 'export const answer = 0'
+  const cli = 'if (import.meta.main) { process.exitCode = 1 }'
+  const source = body + '\n' + cli
+  const change = [{ before: '0', after: '2' }]
+  assert.equal(edit(source, change), 'export const answer = 2\n' + cli)
+  assert.throws(() => edit(source, [{before:'1',after:'2'}]))
+  assert.throws(() => edit(source, [{before:'import.meta.main',after:'true'}]))
+  assert.throws(() => edit(source, [{before:'0',after:'process.pid'}]))
+  assert.throws(() => edit(body, [{before:'0',after:'2\n'+cli}]))
+  assert.throws(() => validateTest(cli, 'src/pages.ts'))
+})

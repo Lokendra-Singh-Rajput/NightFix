@@ -5,9 +5,15 @@ import ts from 'typescript'
 import { ensure } from '../../omega-tirion/storage.ts'
 import { git, type Plan } from './plan.ts'
 
-function inspect(text: string) {
+function inspect(text: string, preserveCli = false) {
   const tree = ts.createSourceFile('module.ts', text, ts.ScriptTarget.Latest, true)
   const imports: string[] = []
+  // Only a final, top-level CLI guard is inactive when the module is imported.
+  const last = tree.statements.at(-1)
+  const cli = preserveCli && last && ts.isIfStatement(last) && !last.elseStatement &&
+    ts.isBlock(last.thenStatement) && last.expression.getText(tree) === 'import.meta.main'
+    ? last : undefined
+  if (preserveCli) imports.push(cli?.getText(tree) ?? '')
   function visit(node: ts.Node) {
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
       if (node.moduleSpecifier) {
@@ -15,6 +21,7 @@ function inspect(text: string) {
         imports.push(node.moduleSpecifier.text)
       }
     }
+    if (cli && node === cli.thenStatement) return
     ensure(node.kind !== ts.SyntaxKind.ImportKeyword && !ts.isImportEqualsDeclaration(node) &&
       !(ts.isIdentifier(node) && ['require','process','eval','Function','globalThis'].includes(node.text)),
       'Unsupported runtime capability')
@@ -48,7 +55,7 @@ export function edit(source: string, changes: unknown) {
     result = result.slice(0,start) + after + result.slice(end)
     limit = start
   }
-  ensure(result.trim() && result !== source && JSON.stringify(inspect(result)) === JSON.stringify(inspect(source)),
+  ensure(result.trim() && result !== source && JSON.stringify(inspect(result,true)) === JSON.stringify(inspect(source,true)),
     'Unexpected module changes')
   return result
 }

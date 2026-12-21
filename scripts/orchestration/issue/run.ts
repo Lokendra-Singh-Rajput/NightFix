@@ -59,7 +59,7 @@ export async function preview(repo:string,p:Plan,pin:string,transport:typeof fet
         const test='tests/issue-'+p.ticket.number+'.test.ts'
         const code=await step('reproducer',inputs,
           'Write one deterministic node:test regression to live at '+test+'. Import only node:test, node:assert/strict and ../'+path+
-          '. Exercise the real exported function with local fixtures. Fail with a direct strict assertion on the reported behavior. No external I/O, skips, mocks of the function, process or runtime tricks.')
+          '. Exercise the real exported function with local fixtures. Fail with a direct strict assertion on the reported behavior. For an unexpected exception, use assert.doesNotThrow so the failure is ERR_ASSERTION. Use only public exports and valid typed fixtures. No external I/O, skips, mocks of the function, process or runtime tricks.')
         validateTest(code,path)
         const check=mkdtempSync(join(root,'guardian-'))
         checkout(check,repo,p)
