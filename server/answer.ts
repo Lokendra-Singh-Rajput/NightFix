@@ -1,3 +1,4 @@
+import {tirion} from './commands.ts'
 import {randomUUID} from 'node:crypto'
 import {CommandSubagentRunner,InMemorySubagentSessionStore,LocalSandbox,SubagentSupervisor} from '@future-agi/omega-core'
 import {ensure} from '../scripts/omega-tirion/storage.ts'
@@ -10,7 +11,7 @@ export async function answer(root:string,task:string,signal:AbortSignal){
   try{
     const session=await supervisor.start({task,sandbox,signal,traceValueFree:true,
       parent:{agentId:'nightfix-external',runId:randomUUID()},
-      profile:{id:'tirion',name:'Tirion',runtime:'code-agent',timeoutMs,command:'tirion',
+      profile:{id:'tirion',name:'Tirion',runtime:'code-agent',timeoutMs,command:tirion,
         args:['--prompt','-','--format','result-json','--quiet','--ephemeral','--mode','ask','--access','workspace',
           '--shell-sandbox','required','--prompt-permission-mode','fail-on-ask','--no-subagents','--no-memory-auto-save',
           '--deny-tool','*','--max-model-requests','1','--timeout','60'],

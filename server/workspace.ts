@@ -1,3 +1,4 @@
+import {github,tirion} from './commands.ts'
 import {execFileSync,spawnSync} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import {existsSync,mkdirSync,realpathSync} from 'node:fs'
@@ -32,7 +33,7 @@ export function connect(root:string,repo?:string){
   const url=git(root,'remote','get-url','origin').trim().replace(/\.git$/,'')
   ensure(['https://github.com/'+repo,'git@github.com:'+repo].includes(url))
   function gh(...args:string[]){
-    return JSON.parse(execFileSync('gh',args,{encoding:'utf8',timeout:15000,stdio:['ignore','pipe','pipe']}))
+    return JSON.parse(execFileSync(github,args,{encoding:'utf8',timeout:15000,stdio:['ignore','pipe','pipe']}))
   }
   const info=gh('repo','view',repo,'--json','viewerPermission,defaultBranchRef')
   ensure(['ADMIN','WRITE','MAINTAIN'].includes(info.viewerPermission) && gh('api','repos/'+repo+'/commits/'+info.defaultBranchRef.name).sha===revision)
@@ -52,7 +53,7 @@ export function workspace(root:string,dir:string,target:ReturnType<typeof connec
   const keyFor=(n:number)=>identity+':'+n
   const load=()=> (db.prepare('SELECT value FROM jobs WHERE key LIKE ? ORDER BY rowid DESC').all(identity+':%') as {value:string}[]).map(row=>JSON.parse(row.value) as Job)
   let active:AbortController|undefined
-  const tools={tirion:spawnSync('tirion',['--version'],{timeout:3000}).status===0,omega:existsSync('node_modules/@future-agi/omega-core/package.json')}
+  const tools={tirion:spawnSync(tirion,['--version'],{timeout:3000}).status===0,omega:existsSync('node_modules/@future-agi/omega-core/package.json')}
   const state=()=>({name:target.name,languages:target.languages,revision:target.revision,tools,issues:target.items,busy:!!active,
     jobs:load().map(j=>({...summary(j),patch:j.patch}))})
   async function run(j:Job,controller:AbortController){
@@ -110,6 +111,7 @@ export function workspace(root:string,dir:string,target:ReturnType<typeof connec
   function execute(data:{action:string,number:number,minutes:number,calls:number}){
     if(data.action==='cancel'){active?.abort();return}
     ensure(!active && tools.omega && (tools.tirion||dispatch!==ask))
+    ensure(!db.prepare("SELECT 1 FROM jobs WHERE json_extract(value,'$.status') IN ('quota paused','unresolved dispatch') OR json_extract(value,'$.status') LIKE 'dispatching %'").get())
     const {number,minutes,calls}=data
     const item=target.items.find(i=>i.number===number)
     ensure(item && !git(root,'status','--porcelain'))
@@ -150,7 +152,9 @@ export function middleware(){
       const host=req.headers.host
       ensure(host&&/^127\.0\.0\.1:\d+$/.test(host)&&req.headers['x-nightfix']==='local'&&req.headers['sec-fetch-site']==='same-origin')
       if(req.method==='POST'){
-        ensure(req.headers.origin==='http://'+host&&req.headers['content-type']==='application/json')
+        const origin=new URL(req.headers.origin??'')
+        ensure(origin.host===host && origin.origin===req.headers.origin && ['http:','https:'].includes(origin.protocol)
+          && req.headers['content-type']==='application/json')
         let raw=''
         for await(const chunk of req){raw+=chunk;ensure(raw.length<=4096)}
         const data=JSON.parse(raw)

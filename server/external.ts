@@ -6,7 +6,7 @@ import {ensure,hash} from '../scripts/omega-tirion/storage.ts'
 import {answer} from './answer.ts'
 
 export function git(root:string,...args:string[]){
-  return execFileSync('git',['-c','core.hooksPath=/dev/null','-c','core.fsmonitor=false',...args],{
+  return execFileSync('/usr/bin/git',['-c','core.hooksPath=/dev/null','-c','core.fsmonitor=false',...args],{
     cwd:root,encoding:'utf8',timeout:10000,maxBuffer:1024*1024,stdio:['ignore','pipe','pipe']
   })
 }

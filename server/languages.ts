@@ -16,8 +16,8 @@ export interface LanguageAdapter {
 const specs:Record<Language,[RegExp,RegExp,RegExp]>={
   TypeScript:[/\.([cm]?ts|tsx)$/, /\.(test|spec)\./, /^(package|tsconfig)\.json$/],
   JavaScript:[/\.([cm]?js|jsx)$/, /\.(test|spec)\./, /^package\.json$/],
-  Python:[/\.py$/, /(^|\/)test_|_test\.py$/, /^(pyproject\.toml|pytest\.ini|requirements.txt)$/],
-  Java:[/\.java$/, /\/test\/|Tests?\.java$/, /^(pom\.xml|build\.gradle(\.kts)?)$/],
+  Python:[/\.py$/, /(?:^|\/)test_|(?:_test\.py$)/, /^(pyproject\.toml|pytest\.ini|requirements\.txt)$/],
+  Java:[/\.java$/, /\/test\/|(?:Tests?\.java$)/, /^(pom\.xml|build\.gradle(\.kts)?)$/],
   Go:[/\.go$/, /_test\.go$/, /^go\.mod$/],
   'C++':[/\.(cpp|cc|cxx)$/, /(^|\/)tests?\/|_test\./, /^CMakeLists\.txt$/]
 }
@@ -52,7 +52,10 @@ export function adapters(files:string[],deps:string[]=[]){
       parse(output,exit){
         if(exit===null)return 'unknown'
         if(exit!==0)return /ERR_ASSERTION|AssertionError|AssertionFailedError|--- FAIL:|\*\*\*Failed|Failures: [1-9]/.test(output)?'failed':'unknown'
-        return /# pass [1-9]|Ran [1-9]\d* tests?|[1-9]\d* passed|Tests run: [1-9]|^ok\s+\S+|out of [1-9]\d*|[1-9]\d* tests completed/m.test(output)?'passed':'unknown'
+        const passed=output.split('\n').some(line=>
+          /^(?:# pass [1-9]|Ran [1-9]|ok[ \t]+\S)/.test(line) ||
+          /(?:^|\s)(?:Tests run: [1-9]|out of [1-9]|[1-9]\d{0,8} (?:passed|tests completed))/.test(line))
+        return passed?'passed':'unknown'
       }})
   }
   return result
