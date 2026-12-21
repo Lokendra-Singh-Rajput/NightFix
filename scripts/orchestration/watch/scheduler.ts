@@ -107,13 +107,19 @@ async function schedule(repo: string, root: string, s: State, processId: string,
       : { status: signal.aborted ? 'interrupted' as const : 'blocked' as const }
     record({ type: 'issue_result', issue: number, result })
   }
+  let notified = false
   async function pending() {
     const denial = view.active?.denial
     if (!denial || view.active?.retry || stop.signal.aborted) return
+    if (!options.simulated && !notified) {
+      console.warn('Tirion quota paused. Balance unknown. Check provider dashboard. Watch', s.runId,
+        'checkpoint', denial.role, 'estimated renewal', new Date(denial.reset).toISOString())
+      notified = true
+    }
     const reason = denial.reset >= s.deadline ? 'outside_window' : !view.remaining ? 'invocation_cap' :
       s.deadline - Math.max(now(), denial.reset) < reserve ? 'insufficient_time' : undefined
     if (reason) record({ type: 'outcome', result: { ...review, reason } })
-    else if (now() >= denial.reset && live()) {
+    else if (options.simulated && now() >= denial.reset && live()) {
       record({ type: 'quota_retry', attemptId: randomUUID() })
       if (!stop.signal.aborted) await repair(false, true)
     }
@@ -156,7 +162,7 @@ async function schedule(repo: string, root: string, s: State, processId: string,
       }
       await pending()
       // Never replay missed slots. Quota resets don't move the network cursor.
-      const reset = view.active?.retry ? Infinity : view.active?.denial?.reset ?? Infinity
+      const reset = !options.simulated || view.active?.retry ? Infinity : view.active?.denial?.reset ?? Infinity
       const delay = Math.min(60_000, Math.min(view.next, s.deadline, reset) - now())
       if (delay > 0 && live()) {
         try { await runtime.sleep(delay, signal) } catch (error) { if (!signal.aborted) throw error }
