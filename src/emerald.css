@@ -115,3 +115,10 @@ h1{font-family:var(--serif);color:var(--cream)}
 .workspace pre{overflow:auto;background:#090e09;font-size:14px}
 .workspace [role=alert]{color:#ffbd92}
 @media(max-width:810px){.sidebar nav a{flex-shrink:0;min-width:68px}}
+@media(max-width:1060px){
+ .shell{grid-template-columns:minmax(0,1fr)}
+ .sidebar{min-width:0}
+}
+@media(max-width:810px){
+ .sidebar nav:has(a[href="#local"]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+}
