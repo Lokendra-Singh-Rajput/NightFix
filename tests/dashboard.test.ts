@@ -7,13 +7,13 @@ const file = 'e4fb1274-31be-4154-a029-7190a635b96e.json'
 const snapshot = readFileSync(`src/dashboard/${file}`)
 const text = snapshot.toString('utf8')
 const report = readReport(text)
-assert.ok(report)
 
 test('the bundled JSON exactly matches the approved public watch export', () => {
   assert.deepEqual(snapshot, readFileSync(`runs/public/${file}`))
 })
 
 test('India time crosses midnight; UTC stays on the original date regardless of host time', () => {
+  assert.ok(report)
   const { start, end } = report
   assert.equal(clock(start, 'IST'), '21:34:12')
   assert.equal(clock(end, 'IST'), '03:44:12')
@@ -26,6 +26,7 @@ test('India time crosses midnight; UTC stays on the original date regardless of 
 })
 
 test('intervals account for all monitored time, with no extrapolated final poll', () => {
+  assert.ok(report)
   assert.equal(report.events.length, 91)
   assert.equal(report.polls.length, 37)
   assert.deepEqual(report.totals, { active: 7, idle: 0, unchanged: 30, unavailable: 0 })
@@ -42,6 +43,7 @@ test('intervals account for all monitored time, with no extrapolated final poll'
 })
 
 test('ordered intent/outcome pairs preserve each digest, receipt count and duration', () => {
+  assert.ok(report)
   assert.equal(report.verified, 5)
   assert.deepEqual(report.repairs.map(r => [r.rule, r.end - r.start, r.receipts, r.hash?.slice(0, 12)]), [
     ['401', 263569, 5, 'f0f4247074cc'], ['403', 260363, 5, 'c9bb6fb85810'],
@@ -53,6 +55,7 @@ test('ordered intent/outcome pairs preserve each digest, receipt count and durat
 })
 
 test('only the latest observed gate per PR, not analysis time, determines the result', () => {
+  assert.ok(report)
   assert.deepEqual(report.gates.map(g => g.pr), [9, 10, 11, 12, 13, 14, 15])
   assert.equal(report.gates.filter(g => g.quality === 'OK' && g.count === 0).length, 7)
   assert.deepEqual(report.triage, [{ at: report.polls[0].end, issue: 8, draft: 10 }])
