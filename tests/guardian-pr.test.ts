@@ -110,3 +110,26 @@ test('rate limits, redirects, invalid JSON, unavailable services and timeout blo
   assert.equal(final.status, 'blocked')
   assert.equal(final.exitCode, 2)
 })
+
+test('stacked PRs use the explicit Sonar target and retain head and quality checks', async () => {
+  const stacked = { ...head, base: { ...head.base, ref: 'feature/parent' } }
+  const check = (change: object, last = stacked) => request(Response.json(stacked),
+    Response.json({ pullRequests: [{ ...row, target: stacked.base.ref, ...change }] }), Response.json(last))
+  assert.equal((await check({})).status, 'gate_ok')
+  assert.equal((await check({ status: { qualityGateStatus: 'ERROR' } })).status, 'gate_failed')
+  assert.equal((await check({ commit: { sha: different } })).status, 'pending')
+  const wrongSource = await check({ branch: 'other' })
+  assert.equal(wrongSource.status, 'blocked')
+  assert.equal(wrongSource.reason, 'branch_mismatch')
+  const retargeted = await check({}, head)
+  assert.equal(retargeted.status, 'blocked')
+  assert.equal(retargeted.reason, 'head_changed')
+})
+
+test('a matching base must never override a conflicting or malformed Sonar target', async () => {
+  for (const target of ['elsewhere', '', ' main ', null, 42, ['main'], { name: 'main' }]) {
+    const result = await verify({ pullRequests: [{ ...row, target }] })
+    assert.equal(result.status, 'blocked')
+    assert.equal(result.exitCode, 2)
+  }
+})

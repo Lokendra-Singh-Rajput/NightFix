@@ -5,6 +5,11 @@
   "scripts": {
     "dev": "vite",
     "nightfix": "node scripts/orchestration/index.ts",
+    "repair": "node scripts/orchestration/github/cli.ts",
+    "issue:repair": "node scripts/orchestration/issue/cli.ts",
+    "shift": "node scripts/orchestration/shift/cli.ts",
+    "watch:night": "node scripts/orchestration/watch/cli.ts",
+    "feedback": "node scripts/orchestration/github/feedback/cli.ts",
     "scout": "node scripts/scout/index.ts",
     "detective": "node scripts/detective/index.ts",
     "reproduce": "node scripts/reproducer/index.ts",
