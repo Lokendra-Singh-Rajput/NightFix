@@ -65,3 +65,7 @@ The first command checks the dashboard evidence and stacked-PR regression. The f
 **Scope.** The issue workflow accepts selected owner-authored bugs in NightFix and restricts the files a candidate may change. Use trusted inputs. A local pass does not establish a remote quality gate. Private receipts, prompts and credentials stay outside the public evidence.
 
 Built by Lokendra Singh Rajput for Night Shift. Tirion was the primary coding agent. ChatGPT/Codex assisted with planning, implementation, dashboard design, review and verification.
+
+## License
+
+Copyright 2026 Lokendra Singh Rajput. NightFix is licensed under the [Apache License, Version 2.0](LICENSE).
