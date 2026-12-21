@@ -114,7 +114,8 @@ export function gate(data: Record<string, unknown>, pr: number, expected: Return
   requireData(row, 'missing_analysis')
   complete(row)
   if ('analysisDate' in row) requireData(typeof row.analysisDate === 'string' && Number.isFinite(Date.parse(row.analysisDate)))
-  requireData(row.branch === expected.branch && row.base === expected.base, 'branch_mismatch')
+  const destination = 'target' in row ? row.target : row.base
+  requireData(row.branch === expected.branch && destination === expected.base, 'branch_mismatch')
   object(row.commit)
   requireData(typeof row.commit.sha === 'string' && sha.test(row.commit.sha))
   requireData(row.commit.sha === expected.sha, 'stale_analysis')

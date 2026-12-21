@@ -115,3 +115,12 @@ test('inspect never verifies a missing timestamp or a base that moved during the
   const ok = gate('OK')
   assert.equal((await run(pr, ok, page([]), ok, moved)).status, 'stale')
 })
+
+test('feedback binds both Sonar observations to the stacked PR destination', async () => {
+  const stacked = { ...pr, base: { ...pr.base, ref: 'feature/parent' } }
+  const correct = gate('OK', { target: stacked.base.ref })
+  const result = await run(stacked, correct, page([]), correct, stacked)
+  assert.equal(result.status, 'gate_ok')
+  const changed = await run(stacked, correct, page([]), gate('OK', { target: 'main' }))
+  assert.equal(changed.status, 'blocked')
+})
