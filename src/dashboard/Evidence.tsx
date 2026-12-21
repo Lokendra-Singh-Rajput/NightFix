@@ -60,7 +60,7 @@ function Repairs({ report: { repairs }, zone }: Props) {
   </>
 }
 
-function Gates({ report: { gates, triage }, zone }: Props) {
+export function Gates({ report: { gates, triage }, zone }: Props) {
   return <>
     <p className="intro">Latest SonarQube check for each observed PR head. These results do not cover local patches or later merges.</p>
     {!gates.length ? <p>No gate checks recorded.</p> : <div className="records">

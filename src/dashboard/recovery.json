@@ -1,0 +1,208 @@
+{
+  "version": 2,
+  "runId": "8ee65954-a44a-4817-9605-960d7e922c1a",
+  "mode": "demo",
+  "status": "passed",
+  "startedAt": "2026-12-18T13:08:50.530Z",
+  "timestamp": "2026-12-18T13:09:16.753Z",
+  "durationMs": 26223,
+  "retryCount": 0,
+  "completed": [
+    "connectivity",
+    "fixture",
+    "generate-test",
+    "red",
+    "fix",
+    "green"
+  ],
+  "pending": [],
+  "recoveryCount": 1,
+  "results": {
+    "connectivity": {
+      "durationMs": 4792,
+      "exitCode": 0,
+      "attempt": 1,
+      "modelSteps": 1
+    },
+    "fixture": {
+      "durationMs": 7,
+      "sourceHash": "cb5c8170fe17cd36bfe0944abdae6e194ee98679f8a735f8feed70e27d5f33a5"
+    },
+    "generate-test": {
+      "durationMs": 8904,
+      "testHash": "78aa2f2a6d875cb59f3d38e4fff8b6360cd75e0d56607d7225f2b6f467fa030e",
+      "exitCode": 0,
+      "attempt": 1,
+      "modelSteps": 3
+    },
+    "red": {
+      "durationMs": 180,
+      "sourceHash": "cb5c8170fe17cd36bfe0944abdae6e194ee98679f8a735f8feed70e27d5f33a5",
+      "testHash": "78aa2f2a6d875cb59f3d38e4fff8b6360cd75e0d56607d7225f2b6f467fa030e",
+      "exitCode": 1,
+      "tests": 1,
+      "passed": 0,
+      "failed": 1,
+      "skipped": 0,
+      "rangeChecks": 0,
+      "outcome": "assertion: expected 1, actual 0"
+    },
+    "fix": {
+      "durationMs": 10088,
+      "sourceHash": "accc1396bf4170b52ccf0aaa4fbae5e3d56e127b15c935326445ba3558d3e34a",
+      "testHash": "78aa2f2a6d875cb59f3d38e4fff8b6360cd75e0d56607d7225f2b6f467fa030e",
+      "exitCode": 0,
+      "attempt": 1,
+      "modelSteps": 3
+    },
+    "green": {
+      "durationMs": 292,
+      "sourceHash": "accc1396bf4170b52ccf0aaa4fbae5e3d56e127b15c935326445ba3558d3e34a",
+      "testHash": "78aa2f2a6d875cb59f3d38e4fff8b6360cd75e0d56607d7225f2b6f467fa030e",
+      "exitCode": 0,
+      "tests": 1,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "rangeChecks": 3,
+      "outcome": "pass"
+    }
+  },
+  "timeline": [
+    {
+      "sequence": 1,
+      "timestamp": "2026-12-18T13:08:50.530Z",
+      "type": "run.started",
+      "stage": "connectivity"
+    },
+    {
+      "sequence": 3,
+      "timestamp": "2026-12-18T13:08:50.603Z",
+      "type": "workflow.started",
+      "stage": "connectivity",
+      "workflowRunId": "workflow_run_b4a67f12-4d29-4b0f-81ea-f424bb23fb56"
+    },
+    {
+      "sequence": 5,
+      "timestamp": "2026-12-18T13:08:50.646Z",
+      "type": "stage.started",
+      "stage": "connectivity"
+    },
+    {
+      "sequence": 6,
+      "timestamp": "2026-12-18T13:08:50.664Z",
+      "type": "worker.dispatch",
+      "stage": "connectivity",
+      "attempt": 1
+    },
+    {
+      "sequence": 10,
+      "timestamp": "2026-12-18T13:08:55.474Z",
+      "type": "stage.completed",
+      "stage": "connectivity"
+    },
+    {
+      "sequence": 11,
+      "timestamp": "2026-12-18T13:08:55.492Z",
+      "type": "stage.started",
+      "stage": "fixture"
+    },
+    {
+      "sequence": 13,
+      "timestamp": "2026-12-18T13:08:55.531Z",
+      "type": "stage.completed",
+      "stage": "fixture"
+    },
+    {
+      "sequence": 14,
+      "timestamp": "2026-12-18T13:08:55.549Z",
+      "type": "stage.started",
+      "stage": "generate-test"
+    },
+    {
+      "sequence": 15,
+      "timestamp": "2026-12-18T13:08:55.564Z",
+      "type": "worker.dispatch",
+      "stage": "generate-test",
+      "attempt": 1
+    },
+    {
+      "sequence": 19,
+      "timestamp": "2026-12-18T13:09:04.487Z",
+      "type": "stage.completed",
+      "stage": "generate-test"
+    },
+    {
+      "sequence": 20,
+      "timestamp": "2026-12-18T13:09:04.505Z",
+      "type": "stage.started",
+      "stage": "red"
+    },
+    {
+      "sequence": 23,
+      "timestamp": "2026-12-18T13:09:04.721Z",
+      "type": "stage.completed",
+      "stage": "red"
+    },
+    {
+      "sequence": 24,
+      "timestamp": "2026-12-18T13:09:04.748Z",
+      "type": "process.killed",
+      "stage": "fix",
+      "signal": "SIGKILL",
+      "completed": 4
+    },
+    {
+      "sequence": 25,
+      "timestamp": "2026-12-18T13:09:06.162Z",
+      "type": "run.resumed",
+      "stage": "fix",
+      "completed": 4,
+      "gapMs": 1414,
+      "reusedReceipt": false
+    },
+    {
+      "sequence": 27,
+      "timestamp": "2026-12-18T13:09:06.193Z",
+      "type": "workflow.started",
+      "stage": "fix",
+      "workflowRunId": "workflow_run_8fca9031-98f6-47cd-bd28-e4719d7b899e"
+    },
+    {
+      "sequence": 28,
+      "timestamp": "2026-12-18T13:09:06.215Z",
+      "type": "stage.started",
+      "stage": "fix"
+    },
+    {
+      "sequence": 29,
+      "timestamp": "2026-12-18T13:09:06.232Z",
+      "type": "worker.dispatch",
+      "stage": "fix",
+      "attempt": 1
+    },
+    {
+      "sequence": 33,
+      "timestamp": "2026-12-18T13:09:16.336Z",
+      "type": "stage.completed",
+      "stage": "fix"
+    },
+    {
+      "sequence": 34,
+      "timestamp": "2026-12-18T13:09:16.353Z",
+      "type": "stage.started",
+      "stage": "green"
+    },
+    {
+      "sequence": 37,
+      "timestamp": "2026-12-18T13:09:16.681Z",
+      "type": "stage.completed",
+      "stage": "green"
+    },
+    {
+      "sequence": 41,
+      "timestamp": "2026-12-18T13:09:16.753Z",
+      "type": "run.passed"
+    }
+  ]
+}

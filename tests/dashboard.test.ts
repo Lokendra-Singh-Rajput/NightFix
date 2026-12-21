@@ -125,3 +125,17 @@ test('published issue snapshots distinguish exact patches from related pull requ
   assert.equal(guardian.times[8]-guardian.times[0],49232)
   assert.equal(scout.times[8]-scout.times[0],77895)
 })
+
+test('recovery view uses the published interruption and the same test after resume', () => {
+  const data = readFileSync('src/dashboard/recovery.json')
+  const run = JSON.parse(data.toString('utf8'))
+  assert.deepEqual(data, readFileSync('runs/public/8ee65954-a44a-4817-9605-960d7e922c1a.json'))
+  const events = run.timeline.map((e: {type:string,stage?:string}) => [e.type,e.stage].join('/'))
+  const kill = events.indexOf('process.killed/fix')
+  const resume = events.indexOf('run.resumed/fix')
+  assert.ok(events.includes('stage.completed/red'))
+  assert.ok(events.indexOf('stage.completed/red') < kill && kill < resume && resume < events.indexOf('stage.completed/fix'))
+  assert.equal(run.results.red.testHash, run.results.green.testHash)
+  assert.equal(run.results.red.failed, 1)
+  assert.equal(run.results.green.passed, 1)
+})

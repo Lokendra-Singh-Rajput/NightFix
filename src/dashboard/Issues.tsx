@@ -1,12 +1,12 @@
 import { useState } from 'react'
-import { Icon, NightSky } from './art.tsx'
+import { Icon } from './art.tsx'
 import { github } from './Evidence.tsx'
 import { clock, timestamp, type Zone } from './report.ts'
 import records from './issues.json'
 
-const stages = ['Scout', 'Detective', 'Reproducer', 'Surgeon', 'Guardian']
-const colors = ['#83d6ff','#a8adff','#e4b1fa','#f7cb93','#74e6c0']
-const cases = new Map([
+export const stages = ['Scout', 'Detective', 'Reproducer', 'Surgeon', 'Guardian']
+const colors = ["#accd9f","#d6d6a4","#ffbc9c","#d7ecac","#abf675"]
+export const cases = new Map([
   [20, {title:'Stacked PR validation', problem:'Guardian rejected a passing check when a PR targeted another feature branch.',
     diagnosis:'Guardian compared the GitHub destination with the SonarQube analysis base.',
     red:'A matching target returned branch_mismatch.',
@@ -18,7 +18,7 @@ const cases = new Map([
     fix:'Parse the next relation in the Link header and continue on the fixed GitHub endpoint.',
     green:'The same test now returns both issues, in order, in two requests.'}]
 ])
-const seconds = (ms:number) => (ms/1000).toFixed(ms < 100 ? 3 : 1)+'s'
+export const seconds = (ms:number) => (ms/1000).toFixed(ms < 100 ? 3 : 1)+'s'
 
 export function Issues({zone}:{zone:Zone}) {
   const [selected, select] = useState(0)
@@ -33,7 +33,6 @@ export function Issues({zone}:{zone:Zone}) {
   const sonar = 'https://sonarcloud.io/dashboard?id=Lokendra-Singh-Rajput_NightFix&pullRequest='+r.pr
   return <>
     <div className="hero">
-      <NightSky/>
       <h1>Issue repairs</h1>
       <div className="meta line"><span><Icon name="calendar"/>21 Dec 2026</span><span>Omega + Tirion</span></div>
     </div>
