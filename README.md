@@ -10,6 +10,10 @@ NightFix helps a maintainer investigate selected TypeScript bugs. Omega coordina
 
 [Reviewer guide](docs/SUBMISSION.md) · [Overnight report](docs/OVERNIGHT.md) · [Operator runbook](docs/RUNBOOK.md) · [SonarQube on main](https://sonarcloud.io/summary/overall?id=Lokendra-Singh-Rajput_NightFix&branch=main)
 
+[Connected workspace and verified language matrix](docs/WORKSPACE.md) · [Demo storyboard](docs/SUBMISSION.md#three-minute-recording-guide)
+
+The development server also offers a limited local preview for single-expression JavaScript and TypeScript functions. It uses your own model access. The static dashboard contains historical evidence only.
+
 ## A bug NightFix found in its own review process
 
 A pull request targeting another feature branch passed SonarQube, but Guardian rejected it. The analysis listed `main` as the base and the feature branch as the target. Guardian checked the wrong field.
@@ -21,7 +25,8 @@ For [issue #20](https://github.com/Lokendra-Singh-Rajput/NightFix/issues/20), Ti
 Use Node.js 25.5.0, as pinned in `.nvmrc`. From the repository root, run
 
 ```sh
-npm ci
+npm ci --ignore-scripts
+npm run setup
 npm run dev
 ```
 

@@ -39,3 +39,18 @@ This was a separate fixture drill. To repeat it on a POSIX host with a signed-in
 ## Integration checkpoint
 
 [Dashboard PR #23](https://github.com/Lokendra-Singh-Rajput/NightFix/pull/23) merged as [41649f5](https://github.com/Lokendra-Singh-Rajput/NightFix/commit/41649f58d2b9b1f9ddfa2bd316cb2be3af9f5349). The identical source tree passed 195 tests, TypeScript and the Vite build. The SonarQube main analysis for that revision passed on December 21. The linked main dashboard tracks later revisions too.
+
+## Three-minute recording guide
+
+Use real recordings only. Mark time compression and separate executions on screen. Keep credentials and private receipts out of frame.
+
+| Time | Show | Narration |
+| --- | --- | --- |
+| 0:00–0:20 | Morning brief, issue #20 | “A passing pull request was being rejected. NightFix traced that to the wrong comparison between the base and target branches. Here is the failing case and the change a maintainer can review.” |
+| 0:20–0:50 | Authentic Tirion development session and Git diff | “I used Tirion to build the repair workflow. Omega coordinates the handoffs. Scout pins the issue. Detective examines the behavior. Reproducer writes a regression test before Surgeon changes the code.” |
+| 0:50–1:20 | Red assertion, green rerun and PR #21 | “Guardian runs the same test after the edit. For this example the candidate matches the published two-file diff byte for byte. The Sonar verdict belongs to that published revision.” |
+| 1:20–1:55 | Night runs timeline and sanitized export | “During a separate six-hour-ten-minute watch, Omega recorded 37 observations and five local repairs. Repairs finished in the first 45 minutes. The rest of the shift monitored GitHub and SonarQube.” |
+| 1:55–2:35 | Actual interrupted run and restart | “Here the worker stops after saving the failing test. On restart the workflow uses the saved checkpoint. Compare the test hashes and the single generation event. The next task is the fix.” |
+| 2:35–2:55 | Current main quality gate and review controls | “The maintainer checks the evidence and decides whether to merge. The dashboard separates historical verdicts from local candidates.” |
+
+Before submission, confirm registration, public repository, matching main gate, the original watch log, real recorded recovery and Tirion development footage, video under three minutes and both tools’ feedback form. Check the [official deadline](https://www.wemakedevs.org/hackathons/nightshift) of December 23, 2026 at 11:59 PM IST. Leave recording and submission to the owner. The local preview was implemented with Codex and tested with offline answers. It is separate from the original Tirion evidence.
