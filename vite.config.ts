@@ -1,3 +1,4 @@
+import {middleware} from './server/workspace.ts'
 import { defineConfig } from 'vite'
 import tailwindcss from '@tailwindcss/vite'
 import { health } from './server/health.ts'
@@ -8,6 +9,7 @@ export default defineConfig({
   plugins: [tailwindcss(), {
     name: 'nightfix-local-health',
     configureServer(server) {
+      server.middlewares.use('/api/workspace', middleware())
       server.middlewares.use('/api/health', (_req, res) => {
         res.setHeader('Content-Type', 'application/json')
         res.end(JSON.stringify(health('.data')))

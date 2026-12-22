@@ -104,3 +104,14 @@ h1{font-family:var(--serif);color:var(--cream)}
  .diff{padding:10px}.diff code{font-size:12px}
  .issue-link{font-size:clamp(16px,4.8vw,23px);margin-top:14px}
 }
+.sidebar nav{overflow:auto}
+.workspace{max-width:850px;line-height:1.55;overflow-wrap:anywhere}
+.workspace h1{font-size:clamp(30px,4vw,48px)}
+.workspace h2{margin:28px 0 10px;font-size:21px}
+.workspace p,.workspace label{display:block;margin:10px 0;color:#d4d9cd}
+.workspace button,.workspace input,.workspace a{display:inline-block;background:#243322;color:#d4f9af;padding:9px 14px;border-radius:8px;margin:6px 10px 6px 0;border:1px solid #44563a}
+.workspace button:disabled{opacity:.5;cursor:default}
+.workspace article,.workspace pre{padding:18px;background:#101610;border-radius:10px;margin-top:15px}
+.workspace pre{overflow:auto;background:#090e09;font-size:14px}
+.workspace [role=alert]{color:#ffbd92}
+@media(max-width:810px){.sidebar nav a{flex-shrink:0;min-width:68px}}

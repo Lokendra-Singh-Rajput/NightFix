@@ -12,12 +12,14 @@ import recovery from './dashboard/recovery.json?raw'
 import './style.css'
 import './emerald.css'
 
+import {lazy,Suspense} from 'react'
+const Workspace=import.meta.env.DEV?lazy(async()=>({default:(await import('./dashboard/Workspace.tsx')).Workspace})):null
 const report = readReport(snapshot)
 const pages = [
   ['overview','Overview','overview'], ['repairs','Repairs','code'], ['watch','Night runs','play'],
   ['recovery','Recovery','pulse'], ['quality','Quality gates','shield']
 ] as const
-const current = () => pages.find(([id])=>location.hash==='#'+id)?.[0] ?? 'overview'
+const current = () => Workspace&&location.hash==='#local'?'local' as const : pages.find(([id])=>location.hash==='#'+id)?.[0] ?? 'overview'
 const downloads = {
   overview: JSON.stringify({watch:JSON.parse(snapshot),separatePreviews:JSON.parse(repairs)},null,2),
   repairs, recovery, watch:snapshot, quality:snapshot
@@ -35,13 +37,14 @@ function Dashboard() {
   return <div className="shell">
     <div className="sidebar">
       <a href="#overview" className="logo"><svg width="34" height="36" viewBox="0 0 34 36" aria-hidden="true"><path fill="currentColor" d="M25 1C-8 9-3 49 33 28C11 35 7 15 25 1"/></svg>NightFix</a>
-      <nav aria-label="Dashboard">{pages.map(([id,title,icon])=><a href={'#'+id} key={id} aria-current={page===id?'page':undefined}><Icon name={icon} size={21}/>{title}</a>)}</nav>
+      <nav aria-label="Dashboard">{pages.map(([id,title,icon])=><a href={'#'+id} key={id} aria-current={page===id?'page':undefined}><Icon name={icon} size={21}/>{title}</a>)}{Workspace&&<a href="#local" aria-current={page==='local'?'page':undefined}><Icon name="branch" size={21}/>Local</a>}</nav>
       <a className="owner" href="https://github.com/Lokendra-Singh-Rajput"><span>LR</span>Lokendra</a>
     </div>
     <main className={overview?'morning':''}>
       {overview && <Wave/>}
+      {page==='local'? Workspace&&<Suspense fallback={<p>Opening workspace…</p>}><Workspace/></Suspense>:<>
       <div className="topline">
-        <a href={github}><Icon name="branch" size={21}/>NightFix / main</a>
+        <a href={github}><Icon name="branch" size={21}/>NightFix · Recorded</a>
         {overview ? <span>Dec 21, 2026</span> : <div className="zones" role="group" aria-label="Time zone">
           {(['IST','UTC'] as const).map(z=><button key={z} aria-pressed={zone===z} onClick={()=>setZone(z)}>{z}</button>)}
         </div>}
@@ -66,6 +69,7 @@ function Dashboard() {
             <footer>Sanitized watch log <code>{report.runId}</code></footer>
           </>}
         </>}
+      </>}
     </main>
   </div>
 }
