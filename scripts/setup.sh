@@ -2,16 +2,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.local/bin:$PWD/node_modules/.bin:$PATH"
-if [[ ! -f .env ]]; then (umask 077; cp .env.example .env); fi
-if ! docker info >/dev/null 2>&1; then open -a Docker || echo "Start Docker Desktop manually."; fi
-npm ci --ignore-scripts --no-audit --no-fund
-node_modules/.bin/omega --version
-npm run check
-if ! command -v gh >/dev/null; then brew install gh; fi
-if ! command -v tirion >/dev/null; then
-  installer=$(mktemp)
-  trap 'rm -f "$installer"' EXIT
-  curl --proto '=https' --proto-redir '=https' -fsSL https://raw.githubusercontent.com/tirioncode/tirion/main/install.sh -o "$installer"
-  sh "$installer"
+if [[ "$(node -p process.versions.node)" != "$(cat .nvmrc)" ]]; then
+  echo "Use Node $(cat .nvmrc) with nvm use." >&2
+  exit 1
 fi
-npm run doctor
+if [[ ! -x node_modules/.bin/omega ]]; then npm ci --ignore-scripts --no-audit; fi
+node_modules/.bin/omega --version
+node -e 'require("node:sqlite")'
+for tool in git python3 gh tirion; do
+  if command -v "$tool" >/dev/null; then "$tool" --version | head -1
+  else echo "Missing $tool. See docs/WORKSPACE.md before using connected mode."; fi
+done
+echo "Run npm run dev for the dashboard. Setup has not contacted a model."
