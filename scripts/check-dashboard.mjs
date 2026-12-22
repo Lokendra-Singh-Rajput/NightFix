@@ -12,6 +12,12 @@ async function check(width,base,local){
   const page=await browser.newPage({viewport:{width,height:850}})
   page.setDefaultTimeout(10000)
   const errors=[]
+  const actions=[]
+  page.on('request',request=>{
+    if(new URL(request.url()).pathname==='/api/workspace' && request.method()==='POST'){
+      actions.push(request.postDataJSON().action)
+    }
+  })
   page.on('pageerror',error=>errors.push(error.message))
   await page.goto(base)
   const nav=page.getByRole('navigation',{name:'Dashboard'})
@@ -24,11 +30,19 @@ async function check(width,base,local){
   assert.equal(await tab.count(),local?1:0)
   if(local){
     await tab.click()
+    await page.getByPlaceholder('https://github.com/owner/repository').waitFor()
     await page.getByRole('button',{name:'Connect configured checkout'}).click()
     await page.getByRole('radio').check()
     await page.getByText('(3, 2) → 5',{exact:false}).waitFor()
+    await page.getByText('Preview only.',{exact:false}).waitFor()
     assert(await page.getByRole('button',{name:'Start night shift'}).isDisabled())
   }
+  if(!local){
+    await nav.getByRole('link',{name:'Overview',exact:true}).click()
+    const guide=page.getByRole('link',{name:/Run locally/})
+    assert.equal(await guide.getAttribute('href'),'https://github.com/Lokendra-Singh-Rajput/NightFix/blob/main/docs/WORKSPACE.md')
+  }
+  assert.deepEqual(actions,local?['connect']:[])
   assert.deepEqual(errors,[])
   await page.close()
   console.log(width,local?'local':'recorded','OK')

@@ -122,3 +122,4 @@ h1{font-family:var(--serif);color:var(--cream)}
 @media(max-width:810px){
  .sidebar nav:has(a[href="#local"]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
 }
+.workspace input[type=url]{width:min(100%,34rem);margin-right:0}
