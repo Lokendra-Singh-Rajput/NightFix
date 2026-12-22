@@ -24,9 +24,11 @@ async function check(width,base,local){
   assert.equal(await tab.count(),local?1:0)
   if(local){
     await tab.click()
+    await page.getByPlaceholder('https://github.com/owner/repository').waitFor()
     await page.getByRole('button',{name:'Connect configured checkout'}).click()
     await page.getByRole('radio').check()
     await page.getByText('(3, 2) → 5',{exact:false}).waitFor()
+    await page.getByText('Preview only.',{exact:false}).waitFor()
     assert(await page.getByRole('button',{name:'Start night shift'}).isDisabled())
   }
   assert.deepEqual(errors,[])

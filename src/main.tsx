@@ -45,7 +45,7 @@ function Dashboard() {
       {page==='local'? Workspace&&<Suspense fallback={<p>Opening workspace…</p>}><Workspace/></Suspense>:<>
       <div className="topline">
         <a href={github}><Icon name="branch" size={21}/>NightFix · Recorded</a>
-        {overview ? <span>Dec 21, 2026</span> : <div className="zones" role="group" aria-label="Time zone">
+        {overview ? <a href={github+'/blob/main/docs/WORKSPACE.md'}>Run locally ↗</a> : <div className="zones" role="group" aria-label="Time zone">
           {(['IST','UTC'] as const).map(z=><button key={z} aria-pressed={zone===z} onClick={()=>setZone(z)}>{z}</button>)}
         </div>}
         <a href={'data:application/json;charset=utf-8,'+encodeURIComponent(downloads[page])} download={'nightfix-'+page+'.json'} aria-label="Download sanitized JSON" title="Download sanitized JSON"><Icon name="share" size={23}/></a>

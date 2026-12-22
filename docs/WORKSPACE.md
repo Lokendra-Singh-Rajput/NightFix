@@ -10,6 +10,14 @@ npm run dev
 
 Use the printed 127.0.0.1 URL. Keep the server on loopback. Production builds expose only historical evidence. The development server adds **Local** and polls the active workspace every 2.5 seconds. Never serve your development checkout publicly.
 
+## Your machine and model allowance
+
+GitHub Pages shows recorded evidence. Clone NightFix on your own computer, run the setup above, and sign in to your own GitHub and Tirion accounts. Only share the public Pages URL or the repository link. Never forward the development server, share credentials or copy another user's home directory.
+
+The dashboard starts in preview mode. To inspect a checkout, run `NIGHTFIX_ROOT=/absolute/checkout npm run dev` and paste its GitHub URL in **Local**. The URL must match the checkout origin and your account needs write access. Discovery reads GitHub metadata without invoking a model.
+
+To allow a shift, verify the active Tirion profile and its billing account, then restart with `NIGHTFIX_ALLOW_MODEL=1 NIGHTFIX_ROOT=/absolute/checkout npm run dev`. Reconnect and approve the account checkbox before starting or resuming. Each job permits at most three requests. The model provider receives the function and examples. NightFix cannot verify who owns a shared account. This dashboard setting does not control standalone CLI commands.
+
 ## First repair
 
 1. Run `node --test tests/external.test.ts` to try the offline fixtures first. Real Git repositories and Node assertions exercise failure, repair, patch application and recovery with simulated model answers.
@@ -30,7 +38,7 @@ NIGHTFIX_ROOT=/absolute/checkout NIGHTFIX_REPO=owner/repository npm run dev
 
 GitHub mode requires a matching origin, write access and the current default branch commit. It inspects up to 50 open bug-labelled issues and sorts accepted cases by number. Each body must be a JSON object like the example. Arbitrary issue prose never becomes a model prompt.
 
-6. Select **Local**, connect, verify the revision and examples, pick an issue, set 1–60 minutes and start. A job sends only the constrained function and examples to your selected model. Review the diff and download the patch separately. Use `git apply --check /absolute/candidate.patch` in the target repository before review. Check full project compatibility yourself. No external branch, PR or merge is created by this preview.
+6. For model execution include NIGHTFIX_ALLOW_MODEL=1 as described above. Select **Local**, connect, verify the revision and examples, pick an issue, set 1–60 minutes and start. A job sends only the constrained function and examples to your selected model. Review the diff and download the patch separately. Use `git apply --check /absolute/candidate.patch` in the target repository before review. Check full project compatibility yourself. No external branch, PR or merge is created by this preview.
 
 ## What runs
 

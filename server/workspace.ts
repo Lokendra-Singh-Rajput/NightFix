@@ -1,3 +1,4 @@
+import {selectedRepo,requireLocalAccount} from './local-policy.ts'
 import {github,tirion} from './commands.ts'
 import {execFileSync,spawnSync} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
@@ -53,7 +54,7 @@ export function workspace(root:string,dir:string,target:ReturnType<typeof connec
   const keyFor=(n:number)=>identity+':'+n
   const load=()=> (db.prepare('SELECT value FROM jobs WHERE key LIKE ? ORDER BY rowid DESC').all(identity+':%') as {value:string}[]).map(row=>JSON.parse(row.value) as Job)
   let active:AbortController|undefined
-  const tools={tirion:spawnSync(tirion,['--version'],{timeout:3000}).status===0,omega:existsSync('node_modules/@future-agi/omega-core/package.json')}
+  const tools={enabled:process.env.NIGHTFIX_ALLOW_MODEL==='1',tirion:spawnSync(tirion,['--version'],{timeout:3000}).status===0,omega:existsSync('node_modules/@future-agi/omega-core/package.json')}
   const state=()=>({name:target.name,languages:target.languages,revision:target.revision,tools,issues:target.items,busy:!!active,
     jobs:load().map(j=>({...summary(j),patch:j.patch}))})
   async function run(j:Job,controller:AbortController){
@@ -149,6 +150,8 @@ export function middleware(){
     res.setHeader('Content-Type','application/json')
     res.setHeader('Cache-Control','no-store')
     try{
+      ensure(req.socket.remoteAddress==='127.0.0.1' && req.socket.localAddress==='127.0.0.1')
+      ensure(!req.headers.forwarded && !req.headers['x-forwarded-for'] && !req.headers['x-forwarded-host'])
       const host=req.headers.host
       ensure(host&&/^127\.0\.0\.1:\d+$/.test(host)&&req.headers['x-nightfix']==='local'&&req.headers['sec-fetch-site']==='same-origin')
       if(req.method==='POST'){
@@ -161,8 +164,9 @@ export function middleware(){
         if(data.action==='connect'){
           ensure(!app?.state().busy && process.env.NIGHTFIX_ROOT)
           const root=realpathSync(process.env.NIGHTFIX_ROOT)
-          const target=connect(root,process.env.NIGHTFIX_REPO)
-          if(!process.env.NIGHTFIX_REPO && process.env.NIGHTFIX_CASE){
+          const repo=selectedRepo(data.repository,process.env.NIGHTFIX_REPO)
+          const target=connect(root,repo)
+          if(!repo && process.env.NIGHTFIX_CASE){
             const item=issue(1,read(process.env.NIGHTFIX_CASE,3000))
             inspect(root,target.revision,item)
             target.items.push(item)
@@ -171,6 +175,7 @@ export function middleware(){
           app=workspace(root,'.data',target)
         }else{
           ensure(app)
+          requireLocalAccount(data.action,data.consent,process.env.NIGHTFIX_ALLOW_MODEL)
           app.action(data)?.catch(()=>console.warn('Workspace stopped. Inspect private checkpoint.'))
         }
       }else ensure(req.method==='GET')
