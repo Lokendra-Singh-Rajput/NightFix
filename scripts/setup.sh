@@ -2,10 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.local/bin:$PWD/node_modules/.bin:$PATH"
-if [[ "$(node -p process.versions.node)" != "$(cat .nvmrc)" ]]; then
-  echo "Use Node $(cat .nvmrc) with nvm use." >&2
-  exit 1
-fi
+source scripts/node-runtime.sh
 if [[ ! -x node_modules/.bin/omega ]]; then npm ci --ignore-scripts --no-audit; fi
 node_modules/.bin/omega --version
 node -e 'require("node:sqlite")'

@@ -3,11 +3,16 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.local/bin:$PWD/node_modules/.bin:$PATH"
+source scripts/node-runtime.sh
 npm run setup
-gh auth status >/dev/null 2>&1 || { echo 'Use gh auth login before retrying.'; exit 1; }
 repo=Lokendra-Singh-Rajput/NightFix
-gh api "repos/$repo/commits/main" --jq .sha
-for id in 26 27; do gh pr view "$id" -R "$repo" --json url,state,headRefOid,statusCheckRollup; done
+if gh api "repos/$repo/commits/main" --jq .sha; then
+  for id in 26 27 28; do
+    gh pr view "$id" -R "$repo" --json url,state,headRefOid,statusCheckRollup || echo "PR #$id unverified." >&2
+  done
+else
+  echo 'GitHub unverified. Check connectivity and gh auth status. Continuing local verification.' >&2
+fi
 tirion --version
 node --test tests/credits.test.ts tests/languages.test.ts tests/external.test.ts
 NIGHTFIX_PAGES=1 npm run build
